@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 220" width="1080" height="220">
+  <title>l3ap</title>
+  <rect width="1080" height="220" rx="16" fill="#10151b"/>
+  <g fill="none" stroke="#394852" stroke-width="2">
+    <path d="M398 110H1032M398 70H1032M398 150H1032" stroke-dasharray="3 9"/>
+    <path d="M420 54V166M620 54V166M820 54V166M1020 54V166"/>
+  </g>
+  <path d="M420 110h60V70h20v80h20V70h40v40h60m24 0h36V70h20v80h20V70h40v40h60m24 0h36V70h20v80h20V70h40v40h60" fill="none" stroke="#a3f77b" stroke-width="5" stroke-linejoin="round"/>
+  <text x="50" y="146" font-family="DejaVu Sans Mono,monospace" font-size="118" font-weight="bold" letter-spacing="-8" fill="#f3f6fa">l<tspan fill="#a3f77b">3</tspan>ap</text>
+</svg>
