@@ -1,1 +1,1 @@
-![l3ap](banner.svg)
+![l3ap](l3ap.svg)
