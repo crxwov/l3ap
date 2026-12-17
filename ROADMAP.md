@@ -27,4 +27,6 @@ Full public archive re-evaluated. UDP, TCP and GRE controls matched by family, p
 - [x] Compare local timing with both directions of ordinary TCP from all five USBVPN2022 non-VPN files.
 - [x] Check overlapping feedback and independent residential arrival times.
 
-Decision: no transport selected. Application controls and connectivity observations are insufficient for a field claim about recognition.
+- [x] Prototype L3AP/0 over QUIC DATAGRAM on two virtual UDP paths. Test delay, outage and redundant copies.
+
+Decision: QUIC over UDP selected. Fixed 25 ms retry is a lab baseline only. Application controls and connectivity observations are insufficient for a field claim about recognition.
