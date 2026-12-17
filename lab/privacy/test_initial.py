@@ -41,5 +41,5 @@ class InitialTest(unittest.TestCase):
             return datagrams
 
         with patch.object(QuicConnection, "datagrams_to_send", record):
-            connect()
-        self.assertEqual(first_offer(captured), ["l3ap/0"])
+            connect("l3ap/1")
+        self.assertEqual(first_offer(captured), ["l3ap/1"])

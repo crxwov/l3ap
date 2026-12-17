@@ -33,3 +33,13 @@ Decision: QUIC over UDP selected. Fixed 25 ms retry is a lab baseline only. Appl
 
 - [x] Add portable C11 frame, deduplication, retry and acknowledgment state. Verify parity on the in-memory QUIC fixture.
 - [x] Inspect the client Initial flight. ALPN identifies l3ap/0. Field recognition by TSPU remains unknown.
+- [x] Replace the C transport prototype with C++17. Validate ACK batching, adaptive retries, bounded loss and real QUIC loopback.
+
+## L3AP/1
+
+QUIC DATAGRAM was selected for the requested UDP prototype because it provides authenticated datagrams without forcing reliable ordered stream delivery. The single-path control uses the same QUIC stack. No comparison establishes that QUIC is optimal. A second QUIC connection cannot recover from network-wide UDP blocking.
+
+- [x] Exercise single and paired localhost paths, ACK loss, loss of both initial attempts, stalled path, timeout expiry and window exhaustion.
+- [ ] Authenticate the association of multiple paths before accepting remote clients. The loopback harness shares state only within one controlled test.
+- [ ] Evaluate transport alternatives on UDP-restricted networks, application backpressure, MTU and cross-network performance before deployment.
+- [ ] Add OS packet interfaces and device integration tests. No production service or field recognition claim.

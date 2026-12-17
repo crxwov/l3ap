@@ -43,10 +43,10 @@ class Receiver:
         return frame[:8]
 
 
-def connect():
+def connect(alpn="l3ap/0"):
     cfg = configs()
     for c in cfg:
-        c.alpn_protocols = ["l3ap/0"]
+        c.alpn_protocols = [alpn]
     client = QuicConnection(configuration=cfg[0])
     client.connect(ADDR[1], now=0)
     initial = client.datagrams_to_send(now=0)
@@ -65,7 +65,7 @@ def connect():
             while (event := p.next_event()) is not None:
                 if (
                     isinstance(event, HandshakeCompleted)
-                    and event.alpn_protocol == "l3ap/0"
+                    and event.alpn_protocol == alpn
                 ):
                     ready.add(i)
             for data, _ in p.datagrams_to_send(now=0):
@@ -75,18 +75,14 @@ def connect():
     return peers
 
 
-def trial(delays, hedge, native=None):
+def trial(delays, hedge):
     """Two established paths. Delays are virtual one-way ms; None drops all traffic."""
     lanes = [connect(), connect()]
-    sink = native or Receiver()
-    pack = native.encode if native else encode
+    sink = Receiver()
     bodies = {n: bytes([n]) * 100 for n in range(12)}
     pending = set(bodies)
     for seq, data in bodies.items():
-        lane = native.lib.l3_sent(native.tx, seq, 0) if native else seq % 2
-        if lane < 0:
-            raise ValueError("bad sequence")
-        lanes[lane][0].send_datagram_frame(pack(seq, data))
+        lanes[seq % 2][0].send_datagram_frame(encode(seq, data))
     queue = []
     order = count()
     copies = 0
@@ -114,20 +110,12 @@ def trial(delays, hedge, native=None):
                             p.send_datagram_frame(receipt)
                     elif len(ev.data) == 8:
                         seq = int.from_bytes(ev.data, "big")
-                        if native:
-                            native.lib.l3_ack(native.tx, seq)
-                        else:
-                            pending.discard(seq)
+                        pending.discard(seq)
                     else:
                         raise ValueError("invalid receipt")
         if hedge and ms == 25:
             for seq in sorted(pending):
-                lane = (
-                    native.lib.l3_retry(native.tx, seq, ms) if native else 1 - seq % 2
-                )
-                if lane < 0:
-                    continue
-                lanes[lane][0].send_datagram_frame(pack(seq, bodies[seq]))
+                lanes[1 - seq % 2][0].send_datagram_frame(encode(seq, bodies[seq]))
                 copies += 1
         for lane, peers in enumerate(lanes):
             for side, p in enumerate(peers):
