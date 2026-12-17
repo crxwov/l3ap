@@ -1,10 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 220" width="1080" height="220">
-  <title>l3ap</title>
-  <rect width="1080" height="220" rx="16" fill="#10151b"/>
-  <g fill="none" stroke="#394852" stroke-width="2">
-    <path d="M398 110H1032M398 70H1032M398 150H1032" stroke-dasharray="3 9"/>
-    <path d="M420 54V166M620 54V166M820 54V166M1020 54V166"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="name">
+  <title id="name">l3ap</title>
+  <defs>
+    <linearGradient id="ceramic" x2="0.2" y2="1">
+      <stop stop-color="#fafafa"/>
+      <stop offset="1" stop-color="#e5e5e7"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="300" rx="28" fill="url(#ceramic)"/>
+  <g fill="none" stroke="#18181a" stroke-width="10.8" stroke-linecap="round" transform="translate(404 80)">
+    <path d="M0 0h.01M14 0h.01M14 14h.01M14 28h.01M14 42h.01M14 56h.01M14 70h.01M14 84h.01M14 98h.01M28 112h.01M42 112h.01"/>
+    <path d="M70 0h.01M84 0h.01M98 0h.01M112 0h.01M126 0h.01M140 0h.01M126 14h.01M112 28h.01M98 42h.01M112 42h.01M126 42h.01M140 56h.01M140 70h.01M140 84h.01M70 98h.01M140 98h.01M84 112h.01M98 112h.01M112 112h.01M126 112h.01"/>
+    <path transform="translate(14)" d="M182 42h.01M196 42h.01M210 42h.01M224 42h.01M238 56h.01M182 70h.01M196 70h.01M210 70h.01M224 70h.01M238 70h.01M168 84h.01M238 84h.01M168 98h.01M238 98h.01M182 112h.01M196 112h.01M210 112h.01M224 112h.01M238 112h.01"/>
+    <path transform="translate(14)" d="M280 42h.01M294 42h.01M308 42h.01M322 42h.01M336 42h.01M280 56h.01M350 56h.01M280 70h.01M350 70h.01M280 84h.01M350 84h.01M280 98h.01M350 98h.01M280 112h.01M294 112h.01M308 112h.01M322 112h.01M336 112h.01M280 126h.01M280 140h.01"/>
   </g>
-  <path d="M420 110h60V70h20v80h20V70h40v40h60m24 0h36V70h20v80h20V70h40v40h60m24 0h36V70h20v80h20V70h40v40h60" fill="none" stroke="#a3f77b" stroke-width="5" stroke-linejoin="round"/>
-  <text x="50" y="146" font-family="DejaVu Sans Mono,monospace" font-size="118" font-weight="bold" letter-spacing="-8" fill="#f3f6fa">l<tspan fill="#a3f77b">3</tspan>ap</text>
+  <circle cx="810" cy="192" r="6" fill="#e52b20"/>
 </svg>
