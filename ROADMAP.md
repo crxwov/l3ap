@@ -30,3 +30,6 @@ Full public archive re-evaluated. UDP, TCP and GRE controls matched by family, p
 - [x] Prototype L3AP/0 over QUIC DATAGRAM on two virtual UDP paths. Test delay, outage and redundant copies.
 
 Decision: QUIC over UDP selected. Fixed 25 ms retry is a lab baseline only. Application controls and connectivity observations are insufficient for a field claim about recognition.
+
+- [x] Add portable C11 frame, deduplication, retry and acknowledgment state. Verify parity on the in-memory QUIC fixture.
+- [x] Inspect the client Initial flight. ALPN identifies l3ap/0. Field recognition by TSPU remains unknown.
