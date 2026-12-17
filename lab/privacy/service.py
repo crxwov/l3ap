@@ -25,11 +25,22 @@ def conditions(idx, turns):
 
 
 def simulate(
-    cfg, sizes, rtt, service_ms, mode, *, access=None, segments=None, schedule=None
+    cfg,
+    sizes,
+    rtt,
+    service_ms,
+    mode,
+    *,
+    access=None,
+    segments=None,
+    schedule=None,
+    feedback=None,
+    observe_until=None,
 ):
     if (
         mode not in ARMS
         or not sizes
+        or (feedback is not None and (mode != "native" or schedule is None))
         or len(sizes) // 2 != len(service_ms)
         or (schedule is None and len(sizes) % 2)
         or (
@@ -89,6 +100,12 @@ def simulate(
                 if sender:
                     events.append((clock, -len(wire)))
                 peers[1 - sender].receive_datagram(wire, addresses[sender], now=now)
+            if feedback is not None:
+                for side, charge in feedback.due(clock):
+                    for left in range(charge, 0, -1100):
+                        amount = min(1100, left)
+                        http[side].send_datagram(0, bytes(amount))
+                        feedback.track(side, None, amount)
             for i, q in enumerate(peers):
                 timer = q.get_timer()
                 if timer is not None and timer <= now:
@@ -107,7 +124,10 @@ def simulate(
                             headers[i] += 1
                         elif isinstance(message, DatagramReceived):
                             # Only a byte charge, no routable IP packets or forwarding.
-                            buffers[i].extend(message.data[cost:])
+                            if feedback is None or feedback.arrive(
+                                i, len(message.data), clock
+                            ):
+                                buffers[i].extend(message.data[cost:])
                         elif isinstance(message, DataReceived):
                             buffers[i].extend(message.data)
                 for data, _ in q.datagrams_to_send(now=now):
@@ -119,6 +139,8 @@ def simulate(
             ]
             if queue:
                 deadlines.append(queue[0][0])
+            if feedback is not None and feedback.releases:
+                deadlines.append(feedback.releases[0][0])
             if wakeup is not None:
                 deadlines.append(wakeup)
             if not deadlines or min(deadlines) > 120000:
@@ -185,6 +207,8 @@ def simulate(
                     http[src].send_datagram(
                         0, bytes(cost) + data[pos : min(end, pos + 1100 - cost)]
                     )
+                    if feedback is not None:
+                        feedback.track(src, j, min(end - pos, 1100 - cost))
                 offset = end
         received = buffers[1 - src]
         pump(lambda received=received, data=data: len(received) >= len(data))
@@ -194,7 +218,26 @@ def simulate(
             request = bytes(received)
         verified += len(received)
         received.clear()
-    return {"events": events, "completion": clock, "ready": ready, "bytes": verified}
+    extra = {}
+    if feedback is not None:
+        extra["response"] = clock
+        if not feedback.done():
+            pump(feedback.done)
+        verified += feedback.drained
+    completed = clock
+    if observe_until is not None:
+        end = len(events)
+        if completed < observe_until:
+            pump(lambda: clock >= observe_until, observe_until)
+        extra["tail"] = events[end:]
+        events = events[:end]
+    return {
+        "events": events,
+        "completion": completed,
+        "ready": ready,
+        "bytes": verified,
+        **extra,
+    }
 
 
 def collect():

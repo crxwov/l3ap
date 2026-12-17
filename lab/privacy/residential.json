@@ -1,0 +1,162 @@
+{
+  "session1": {
+    "selection": {
+      "ok": 57033
+    },
+    "all": {
+      "flows": 57033,
+      "packets": 2515838,
+      "runs": 1050646,
+      "multi": 606643,
+      "split": 467261,
+      "wide": 392905,
+      "split_bytes": 697018811,
+      "bytes": 963654087,
+      "pairs": 320003,
+      "pairs_wide": 178632,
+      "has_split": 56113,
+      "has_multi": 56299,
+      "has_wide": 55835
+    },
+    "all_gt100": {
+      "flows": 54787,
+      "packets": 1052059,
+      "runs": 365264,
+      "multi": 167931,
+      "split": 101405,
+      "wide": 78051,
+      "split_bytes": 607596843,
+      "bytes": 884073561,
+      "pairs": 63180,
+      "pairs_wide": 25772,
+      "has_split": 44606,
+      "has_multi": 50420,
+      "has_wide": 41366
+    },
+    "primary": {
+      "flows": 29359,
+      "packets": 1944712,
+      "runs": 768801,
+      "multi": 467903,
+      "split": 348866,
+      "wide": 289015,
+      "split_bytes": 576268615,
+      "bytes": 809762391,
+      "pairs": 243148,
+      "pairs_wide": 127697,
+      "has_split": 29359,
+      "has_multi": 29359,
+      "has_wide": 29358
+    },
+    "primary_gt100": {
+      "flows": 29354,
+      "packets": 857258,
+      "runs": 257569,
+      "multi": 122472,
+      "split": 78082,
+      "wide": 60725,
+      "split_bytes": 566062277,
+      "bytes": 750089884,
+      "pairs": 40234,
+      "pairs_wide": 15269,
+      "has_split": 28692,
+      "has_multi": 29306,
+      "has_wide": 27685
+    },
+    "primary_gt512": {
+      "flows": 29253,
+      "packets": 553360,
+      "runs": 104138,
+      "multi": 64187,
+      "split": 33854,
+      "wide": 27108,
+      "split_bytes": 533299041,
+      "bytes": 679455223,
+      "pairs": 18334,
+      "pairs_wide": 4435,
+      "has_split": 22092,
+      "has_multi": 28015,
+      "has_wide": 19656
+    }
+  },
+  "session2": {
+    "selection": {
+      "ok": 49014
+    },
+    "all": {
+      "flows": 49014,
+      "packets": 2043800,
+      "runs": 895273,
+      "multi": 506214,
+      "split": 386194,
+      "wide": 316426,
+      "split_bytes": 579230528,
+      "bytes": 821263869,
+      "pairs": 285380,
+      "pairs_wide": 152417,
+      "has_split": 48589,
+      "has_multi": 48687,
+      "has_wide": 48300
+    },
+    "all_gt100": {
+      "flows": 46110,
+      "packets": 899011,
+      "runs": 314165,
+      "multi": 131343,
+      "split": 78925,
+      "wide": 61794,
+      "split_bytes": 537669346,
+      "bytes": 759486849,
+      "pairs": 52084,
+      "pairs_wide": 21021,
+      "has_split": 34191,
+      "has_multi": 38930,
+      "has_wide": 31687
+    },
+    "primary": {
+      "flows": 21635,
+      "packets": 1537129,
+      "runs": 634798,
+      "multi": 377867,
+      "split": 275471,
+      "wide": 222574,
+      "split_bytes": 476955769,
+      "bytes": 690417724,
+      "pairs": 208216,
+      "pairs_wide": 101842,
+      "has_split": 21635,
+      "has_multi": 21635,
+      "has_wide": 21635
+    },
+    "primary_gt100": {
+      "flows": 21635,
+      "packets": 729069,
+      "runs": 216366,
+      "multi": 94412,
+      "split": 60129,
+      "wide": 47546,
+      "split_bytes": 505079321,
+      "bytes": 646533274,
+      "pairs": 33496,
+      "pairs_wide": 12555,
+      "has_split": 21166,
+      "has_multi": 21582,
+      "has_wide": 20470
+    },
+    "primary_gt512": {
+      "flows": 21520,
+      "packets": 471155,
+      "runs": 78582,
+      "multi": 47677,
+      "split": 25631,
+      "wide": 20970,
+      "split_bytes": 478847318,
+      "bytes": 586773552,
+      "pairs": 13560,
+      "pairs_wide": 3154,
+      "has_split": 16322,
+      "has_multi": 20321,
+      "has_wide": 14603
+    }
+  }
+}

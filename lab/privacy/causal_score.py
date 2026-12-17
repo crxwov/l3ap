@@ -23,8 +23,8 @@ def read(extra=False):
     return primary
 
 
-def write(rows, filename, comparisons):
-    report = list(evaluate(rows, comparisons))
+def write(rows, filename, comparisons, periods=("all", "first_second")):
+    report = list(evaluate(rows, comparisons, periods))
     with open(filename, "w", newline="") as out:
         wr = csv.DictWriter(out, fieldnames=report[0])
         wr.writeheader()

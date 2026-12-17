@@ -32,7 +32,7 @@ def inputs(rows, period, timing, names=CASES):
     }
 
 
-def evaluate(rows, comparisons=None):
+def evaluate(rows, comparisons=None, periods=("all", "first_second")):
     train, cal, old, mix = partition(rows)
     if comparisons is None:
         comparisons = {
@@ -40,7 +40,7 @@ def evaluate(rows, comparisons=None):
             for base in ("app", "post")
         }
     names = set(comparisons).union(*comparisons.values())
-    for period in ("all", "first_second"):
+    for period in periods:
         for timing in (False, True):
             x = inputs(rows, period, timing, sorted(names))
             for base, cases in comparisons.items():
