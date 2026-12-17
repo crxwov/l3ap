@@ -12,9 +12,10 @@ python -B score.py
 python -B service_score.py
 python -B robust_score.py
 python -B factor_score.py
+python -B causal_score.py
 ~~~
 
-The first two reporting commands use grouped measurements. The four scoring commands require the libraries in requirements.txt. To collect new synthetic observations, run collect.py, service.py, robust.py and factor.py in a separate copy before rescoring. factor_score.py verifies 24 shared result rows against robust.csv. The traffic generators use memory buffers only. No actual relay or IP interface exists.
+The first two reporting commands use grouped measurements. The five scoring commands require the libraries in requirements.txt. To collect new synthetic observations, run collect.py, service.py, robust.py, factor.py, causal.py and clock_audit.py in order in a separate copy before rescoring. factor_score.py verifies 24 shared result rows against robust.csv. The traffic generators use memory buffers only. No actual relay or IP interface exists.
 
 ## Inputs and comparison
 
@@ -27,6 +28,14 @@ robust.py and factor.py use profiles.jsonl, IDs 3200 through 4799 from ../packin
 The sensitivity link uses client-to-service RTTs of 10–80 ms, 5/10/20 Mbps uplink, 20/50/100 Mbps downlink, bounded extra waits of up to 2/6/12 ms, a per-direction FIFO, no loss, no cross-traffic and millisecond resolution. Service time has a task-level scale of 4/10/20/40/80 ms and lognormal variation, capped at 500 ms. The virtual link and in-memory processing times are sensitivity parameters. They do not measure an operator. For first_second only events with client timestamps below 1,000 ms enter the model.
 
 The packet models use a random forest of 120 trees with minimum leaf size six and seed 71. For service and robust, task ID partitions are disjoint between training, calibration and evaluation. Both arms of a task always stay together. Held-out mix is a workload class from the same generator. The joint view adds inter-event gaps, total observation duration and summary turn delays to signed outer lengths, counts and directional totals. It never uses the hidden service time. A score strictly above the calibration order statistic counts as positive, allowing at most 1% empirical false positives on calibration. The thresholds are not adjusted for test populations. In some cases, even identical controls exceed this false-alarm target under distribution shift. Check AUC and negative controls together. The lo/hi columns are paired percentile bootstrap intervals for AUC conditional on the fitted model and evaluated tasks, with 1,000 draws. Each accepted field describes one row of the plan, never the entire experiment.
+
+## Accounting, time and input bias
+
+causal.py reads the same 1,600 captured workloads. Each maximal run of one direction is a flight. The data inputs keep application-phase TCP payload packets, warm keeps all packets in the application phase and whole keeps the full recorded exchange. For each flight, lengths become available at the original offsets from that flight's first arrival. Each length is charged two extra bytes. The next 1 ms tick releases the accumulated amount, using the existing fixture's datagram capacity. Prefix independence is tested for the accounting step. It sees neither application markers nor future arrivals. This is a byte-count simulation. It does not encode or forward traffic.
+
+The workload generator, unlike the accounting step, knows the full trace. It serializes flights and charges one processing interval for each application exchange. Acknowledgment flights and setup may add round trips. Within a flight, measured offsets may already include some local processing time. Original cross-flight gaps are replaced by virtual delivery. Receipt at the destination ends each flight. A final client acknowledgment can reach the virtual service later than the final event observable on the client. The raw costs compare each case against app over all 1,600 tasks. Wire volume is the sum of absolute UDP payload lengths in both directions. The reported medians are paired differences or paired relative changes.
+
+clock_audit.py includes a normal application delayed by one tick, a second such run, and the two oracle comparisons free and fused. The latter use charged data-only lengths with all bytes of a flight available at once, with zero and one tick of waiting respectively. clock-summary.json reports equality of complete observations after both JSONL logs are decoded, including timestamps and cost fields. Separate runs have fresh connection randomness. Only 15 tasks have multiple releases in a data flight. These controls reuse the same tasks and cannot establish generalization. In clock.csv, each row names the negative control and the positive case. The scoring program also emits causal.csv with the original ungated app and post controls.
 
 ## Third-party data
 

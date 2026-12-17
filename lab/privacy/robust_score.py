@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+
 from robust import CASES
 from score import fit
 from service_score import compare_scores, features
@@ -18,7 +19,7 @@ def partition(rows):
     return usual[:640], usual[640:960], usual[960:], mix
 
 
-def inputs(rows, period, timing):
+def inputs(rows, period, timing, names=CASES):
     def observe(record):
         events = record["events"]
         if period == "first_second":
@@ -27,23 +28,23 @@ def inputs(rows, period, timing):
 
     return {
         name: np.asarray([observe(group[name]) for _, _, group in rows])
-        for name in CASES
+        for name in names
     }
 
 
-def evaluate(rows):
+def evaluate(rows, comparisons=None):
     train, cal, old, mix = partition(rows)
+    if comparisons is None:
+        comparisons = {
+            base: (base + "_repeat", base + "_10", base + "_40", "ip", "ip_10")
+            for base in ("app", "post")
+        }
+    names = set(comparisons).union(*comparisons.values())
     for period in ("all", "first_second"):
         for timing in (False, True):
-            x = inputs(rows, period, timing)
-            for base in ("app", "post"):
-                for case in (
-                    base + "_repeat",
-                    base + "_10",
-                    base + "_40",
-                    "ip",
-                    "ip_10",
-                ):
+            x = inputs(rows, period, timing, sorted(names))
+            for base, cases in comparisons.items():
+                for case in cases:
                     a, b = x[base], x[case]
                     clf = fit(a[train], b[train])
                     neg, pos = clf.predict_proba(a)[:, 1], clf.predict_proba(b)[:, 1]
@@ -88,7 +89,7 @@ if __name__ == "__main__":
         wr = csv.DictWriter(out, fieldnames=report[0])
         wr.writeheader()
         wr.writerows(report)
-    Path("robust-cost.json").write_text(json.dumps(cost(data), indent=2))
+    Path("robust-cost.json").write_text(json.dumps(cost(data), indent=2) + "\n")
     for row in report:
         if row["period"] == "all" and row["observer"] == "joint":
             print(

@@ -21,6 +21,9 @@ Full public archive re-evaluated. UDP, TCP and GRE controls matched by family, p
 - [x] Evaluate late server-side processing vs an extra round trip and packet accounting on a virtual access link.
 
 - [x] Audit the volume/boundary contrast and correct the client-side timestamp model.
-- [ ] Check whether the aggregate-volume control survives when an IP-only sender cannot see future writes.
+- [x] Check whether the aggregate-volume control survives when an IP-only sender cannot see future writes.
+
+- [x] Match the application release clock and audit measurement bias. A full inner exchange remains separable in the serialized model.
+- [ ] Check sensitivity to overlapping feedback and non-loopback arrival times.
 
 Decision: no transport selected. Application controls and connectivity observations are insufficient for a field claim about recognition.

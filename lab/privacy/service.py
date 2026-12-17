@@ -13,6 +13,7 @@ from aioquic.h3.events import DatagramReceived, DataReceived, HeadersReceived
 from aioquic.quic.connection import QuicConnection
 from aioquic.quic.events import ConnectionTerminated, HandshakeCompleted
 from aioquic.quic.packet import pull_quic_header
+
 from h3lab import configs
 
 ARMS = ("native", "replicate", "delegate10", "delegate40", "envelope", "post")
@@ -23,11 +24,20 @@ def conditions(idx, turns):
     return 2 * rng.randint(5, 40), [rng.randint(1, 40) for _ in range(turns)]
 
 
-def simulate(cfg, sizes, rtt, service_ms, mode, *, access=None, segments=None):
+def simulate(
+    cfg, sizes, rtt, service_ms, mode, *, access=None, segments=None, schedule=None
+):
     if (
         mode not in ARMS
         or not sizes
-        or len(sizes) != 2 * len(service_ms)
+        or len(sizes) // 2 != len(service_ms)
+        or (schedule is None and len(sizes) % 2)
+        or (
+            schedule is not None
+            and (
+                len(schedule) != len(sizes) or segments is not None or mode != "native"
+            )
+        )
         or any(n * (-1) ** i <= 0 for i, n in enumerate(sizes))
         or rtt % 2
         or rtt < 2
@@ -153,10 +163,23 @@ def simulate(cfg, sizes, rtt, service_ms, mode, *, access=None, segments=None):
             http[src].send_data(sid, data, end_stream=True)
         else:
             blocks = segments[j] if segments is not None else (len(data),)
-            if sum(blocks) != len(data) or min(blocks) < 1:
+            releases = (
+                schedule[j]
+                if schedule is not None
+                else [(0, amount) for amount in blocks]
+            )
+            if sum(amount for _, amount in releases) != len(data):
                 raise ValueError("invalid accounting boundaries")
             offset = 0
-            for amount in blocks:
+            origin = clock
+            previous = 0
+            for elapsed, amount in releases:
+                if elapsed < previous or amount < 1:
+                    raise ValueError("invalid release")
+                previous = elapsed
+                wake = origin + elapsed
+                if wake > clock:
+                    pump(lambda wake=wake: clock >= wake, wake)
                 end = offset + amount
                 for pos in range(offset, end, 1100 - cost):
                     http[src].send_datagram(

@@ -84,4 +84,4 @@ if __name__ == "__main__":
             ),
         }
     print(report)
-    Path("weekly.json").write_text(json.dumps(report, indent=2))
+    Path("weekly.json").write_text(json.dumps(report, indent=2) + "\n")

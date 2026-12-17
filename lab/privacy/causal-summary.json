@@ -1,0 +1,26 @@
+{
+  "data": {
+    "packets": 82626,
+    "flights": 14346,
+    "inner": 109116216,
+    "charged": 109281468,
+    "median_extra_completion_ms": 14.0,
+    "median_extra_wire_fraction": 0.041767
+  },
+  "warm": {
+    "packets": 96102,
+    "flights": 19416,
+    "inner": 109816968,
+    "charged": 110009172,
+    "median_extra_completion_ms": 67.0,
+    "median_extra_wire_fraction": 0.050553
+  },
+  "whole": {
+    "packets": 123181,
+    "flights": 32762,
+    "inner": 116690613,
+    "charged": 116936975,
+    "median_extra_completion_ms": 330.5,
+    "median_extra_wire_fraction": 0.129502
+  }
+}
