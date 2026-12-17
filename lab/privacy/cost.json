@@ -1,0 +1,44 @@
+{
+  "native": {
+    "median_ms": 450.0,
+    "p95_ms": 870.2499999999998,
+    "paired_median_extra_ms": 0.0,
+    "wire_bytes": 62013766,
+    "change_pct": 0.0
+  },
+  "replicate": {
+    "median_ms": 450.0,
+    "p95_ms": 870.2499999999998,
+    "paired_median_extra_ms": 0.0,
+    "wire_bytes": 62013534,
+    "change_pct": -0.0004
+  },
+  "delegate10": {
+    "median_ms": 491.0,
+    "p95_ms": 936.0999999999999,
+    "paired_median_extra_ms": 48.0,
+    "wire_bytes": 62012268,
+    "change_pct": -0.0024
+  },
+  "delegate40": {
+    "median_ms": 627.0,
+    "p95_ms": 1119.1999999999998,
+    "paired_median_extra_ms": 198.0,
+    "wire_bytes": 62013679,
+    "change_pct": -0.0001
+  },
+  "envelope": {
+    "median_ms": 454.0,
+    "p95_ms": 873.0999999999999,
+    "paired_median_extra_ms": 0.0,
+    "wire_bytes": 63600316,
+    "change_pct": 2.5584
+  },
+  "post": {
+    "median_ms": 401.0,
+    "p95_ms": 799.0999999999999,
+    "paired_median_extra_ms": -48.0,
+    "wire_bytes": 61973588,
+    "change_pct": -0.0648
+  }
+}

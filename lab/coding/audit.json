@@ -1,0 +1,21 @@
+{
+  "identical_groups": 3244,
+  "n_anchor": 12740,
+  "n_protected": 4867,
+  "protected_bytes": 293368,
+  "sessions_net_gain": 994,
+  "sessions_beating_copy": 994,
+  "raw": 92793436,
+  "code": 92683114,
+  "copy": 92788126,
+  "raw_payload_only": 90226336,
+  "code_payload_only": 90217410,
+  "ci_vs_raw": [
+    0.11057876631673791,
+    0.12735940285396596
+  ],
+  "ci_vs_copy": [
+    0.10547325920330364,
+    0.12124237977324537
+  ]
+}

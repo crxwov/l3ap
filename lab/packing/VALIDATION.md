@@ -1,0 +1,9 @@
+# Follow-up after the initial model audit
+
+The original split, classifier, comparison and gates stay frozen (PLAN.md). The simulator's nominal HTTPS and measured HTTPS are separable (AUROC 0.99992). This makes absolute simulator rates untrustworthy. Keep those results as a diagnostic only.
+
+Replay lengths and relative timing in an isolated Linux namespace on the same laptop using real TLS 1.3 and TCP. No external traffic or forwarding. Repeat every arm on the same established TLS channel as two HTTP/1.1 controls, in a per-session shuffled order. Direct uses the original generated HTTP messages. Other arms write inert bytes of the requested lengths, not encapsulated user data. Keep only features and counters for replay. Use the same inner captures, locked temporal holdout, operator, features and metrics. Repetition is a measurement audit on the same workloads, not independent evidence about generalization. Actual outer IP totals exclude pure outer ACKs and the common handshake. Inner pure ACKs are present in full and body; data excludes them as a non-deployable diagnostic. The inner/outer event loop is open-loop, not a causal network test.
+
+Controls: compare duplicate HTTP replays, compare with earlier native recordings, shuffled labels, directional sizes alone, held-out mixed workload. Duplicate-control AUROC outside 0.45–0.55 invalidates interpretation of the native aggregate. Check byte totals, reported dispatch skew and size-only results before interpreting timing. Include a second bootstrap recalibrating thresholds on resampled calibration sessions only. Do not select among trials or tune the classifier. At saturation report inability to discriminate the options; zero discordances is not a population confidence interval of zero width.
+
+This follow-up was added after the initial simulated results. No native holdout was analyzed when writing this amendment.

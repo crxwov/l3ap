@@ -1,0 +1,26 @@
+{
+  "known_signed": {
+    "n": 120,
+    "auc": 1.0,
+    "hits": 120,
+    "false_alarms": 0
+  },
+  "mix_signed": {
+    "n": 120,
+    "auc": 0.9999999999999999,
+    "hits": 120,
+    "false_alarms": 0
+  },
+  "known_direction": {
+    "n": 120,
+    "auc": 0.9880902777777778,
+    "hits": 120,
+    "false_alarms": 13
+  },
+  "mix_direction": {
+    "n": 120,
+    "auc": 0.9815277777777778,
+    "hits": 99,
+    "false_alarms": 6
+  }
+}

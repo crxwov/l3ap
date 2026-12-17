@@ -1,0 +1,15 @@
+{
+  "raw_max": 1,
+  "raw_positions": 94627,
+  "raw_lost": 189254,
+  "plain_max": 12,
+  "plain_positions": 77389,
+  "plain_lost": 184580,
+  "copy_max": 1,
+  "copy_positions": 93140,
+  "copy_lost": 187767,
+  "erasure_checks": 12740,
+  "code_max": 1,
+  "code_positions": 89760,
+  "code_lost": 194519
+}

@@ -1,0 +1,32 @@
+{
+  "mail": {
+    "total": 26,
+    "individual": 16,
+    "fit_both": 1,
+    "flows": 1
+  },
+  "meet": {
+    "total": 805,
+    "individual": 519,
+    "fit_both": 72,
+    "flows": 2
+  },
+  "non_streaming": {
+    "total": 132376,
+    "individual": 63678,
+    "fit_both": 248,
+    "flows": 173
+  },
+  "ssh": {
+    "total": 68,
+    "individual": 35,
+    "fit_both": 0,
+    "flows": 0
+  },
+  "streaming": {
+    "total": 30279,
+    "individual": 14964,
+    "fit_both": 51,
+    "flows": 39
+  }
+}

@@ -1,0 +1,522 @@
+{
+  "SSTP_ssh": {
+    "flows": 5,
+    "records": 358,
+    "packets": 358,
+    "aggregates": 0,
+    "groups": {
+      "tcp": {
+        "windows": 9,
+        "flows": 5,
+        "individual": 9
+      }
+    }
+  },
+  "SSTP_meet": {
+    "flows": 2,
+    "records": 67121,
+    "packets": 67126,
+    "aggregates": 5,
+    "groups": {
+      "tcp": {
+        "windows": 2096,
+        "flows": 2,
+        "individual": 2091
+      }
+    }
+  },
+  "SSTP_non_streaming": {
+    "flows": 1009,
+    "records": 7881432,
+    "packets": 7882491,
+    "aggregates": 1059,
+    "groups": {
+      "tcp": {
+        "windows": 245809,
+        "flows": 1009,
+        "individual": 244762
+      }
+    }
+  },
+  "SSTP_mail": {
+    "flows": 5,
+    "records": 1869,
+    "packets": 1869,
+    "aggregates": 0,
+    "groups": {
+      "tcp": {
+        "windows": 56,
+        "flows": 5,
+        "individual": 56
+      }
+    }
+  },
+  "SSTP_streaming": {
+    "flows": 97,
+    "records": 964234,
+    "packets": 964349,
+    "aggregates": 115,
+    "groups": {
+      "tcp": {
+        "windows": 30087,
+        "flows": 97,
+        "individual": 29972
+      }
+    }
+  },
+  "OpenVPN_ssh": {
+    "flows": 5,
+    "records": 456,
+    "packets": 456,
+    "aggregates": 0,
+    "groups": {
+      "tcp": {
+        "windows": 13,
+        "flows": 5,
+        "individual": 13
+      }
+    }
+  },
+  "OpenVPN_meet": {
+    "flows": 2,
+    "records": 46104,
+    "packets": 46109,
+    "aggregates": 5,
+    "groups": {
+      "tcp": {
+        "windows": 1440,
+        "flows": 2,
+        "individual": 1435
+      }
+    }
+  },
+  "OpenVPN_non_streaming": {
+    "flows": 1010,
+    "records": 6159330,
+    "packets": 6159876,
+    "aggregates": 546,
+    "groups": {
+      "tcp": {
+        "windows": 191994,
+        "flows": 1010,
+        "individual": 191453
+      }
+    }
+  },
+  "OpenVPN_mail": {
+    "flows": 5,
+    "records": 21506,
+    "packets": 21510,
+    "aggregates": 4,
+    "groups": {
+      "tcp": {
+        "windows": 669,
+        "flows": 5,
+        "individual": 665
+      }
+    }
+  },
+  "OpenVPN_streaming": {
+    "flows": 98,
+    "records": 960200,
+    "packets": 960263,
+    "aggregates": 63,
+    "groups": {
+      "tcp": {
+        "windows": 29958,
+        "flows": 96,
+        "individual": 29897
+      }
+    }
+  },
+  "PPTP_ssh": {
+    "flows": 5,
+    "records": 200,
+    "packets": 200,
+    "aggregates": 0,
+    "groups": {
+      "gre": {
+        "windows": 3,
+        "flows": 3,
+        "individual": 3
+      }
+    }
+  },
+  "PPTP_meet": {
+    "flows": 2,
+    "records": 36430,
+    "packets": 39577,
+    "aggregates": 2842,
+    "groups": {
+      "gre": {
+        "windows": 1138,
+        "flows": 1,
+        "individual": 670
+      }
+    }
+  },
+  "PPTP_non_streaming": {
+    "flows": 1361,
+    "records": 8705989,
+    "packets": 9304869,
+    "aggregates": 553062,
+    "groups": {
+      "gre": {
+        "windows": 267463,
+        "flows": 975,
+        "individual": 141408
+      },
+      "tcp": {
+        "windows": 4015,
+        "flows": 180,
+        "individual": 3997
+      }
+    }
+  },
+  "PPTP_mail": {
+    "flows": 8,
+    "records": 1213,
+    "packets": 1214,
+    "aggregates": 1,
+    "groups": {
+      "gre": {
+        "windows": 35,
+        "flows": 5,
+        "individual": 35
+      }
+    }
+  },
+  "PPTP_streaming": {
+    "flows": 145,
+    "records": 3336470,
+    "packets": 3607852,
+    "aggregates": 248395,
+    "groups": {
+      "gre": {
+        "windows": 104219,
+        "flows": 89,
+        "individual": 49199
+      }
+    }
+  },
+  "L2TP_ssh": {
+    "flows": 5,
+    "records": 175,
+    "packets": 175,
+    "aggregates": 0,
+    "groups": {
+      "udp": {
+        "windows": 3,
+        "flows": 3,
+        "individual": 3
+      }
+    }
+  },
+  "L2TP_meet": {
+    "flows": 2,
+    "records": 28134,
+    "packets": 29495,
+    "aggregates": 1216,
+    "groups": {
+      "udp": {
+        "windows": 878,
+        "flows": 2,
+        "individual": 619
+      }
+    }
+  },
+  "L2TP_non_streaming": {
+    "flows": 1194,
+    "records": 7731013,
+    "packets": 8221169,
+    "aggregates": 454361,
+    "groups": {
+      "udp": {
+        "windows": 241086,
+        "flows": 1014,
+        "individual": 129418
+      }
+    }
+  },
+  "L2TP_mail": {
+    "flows": 1,
+    "records": 34,
+    "packets": 34,
+    "aggregates": 0,
+    "groups": {
+      "udp": {
+        "windows": 1,
+        "flows": 1,
+        "individual": 1
+      }
+    }
+  },
+  "L2TP_streaming": {
+    "flows": 112,
+    "records": 1042122,
+    "packets": 1109844,
+    "aggregates": 62301,
+    "groups": {
+      "udp": {
+        "windows": 32511,
+        "flows": 94,
+        "individual": 17322
+      }
+    }
+  },
+  "WireGuard_ssh": {
+    "flows": 5,
+    "records": 229,
+    "packets": 231,
+    "aggregates": 2,
+    "groups": {
+      "udp": {
+        "windows": 4,
+        "flows": 4,
+        "individual": 4
+      }
+    }
+  },
+  "WireGuard_meet": {
+    "flows": 3,
+    "records": 34031,
+    "packets": 36274,
+    "aggregates": 2199,
+    "groups": {
+      "udp": {
+        "windows": 1062,
+        "flows": 2,
+        "individual": 655
+      }
+    }
+  },
+  "WireGuard_non_streaming": {
+    "flows": 1555,
+    "records": 12227556,
+    "packets": 13438761,
+    "aggregates": 1063769,
+    "groups": {
+      "udp": {
+        "windows": 381518,
+        "flows": 1013,
+        "individual": 170147
+      }
+    }
+  },
+  "WireGuard_mail": {
+    "flows": 5,
+    "records": 1184,
+    "packets": 1184,
+    "aggregates": 0,
+    "groups": {
+      "udp": {
+        "windows": 34,
+        "flows": 5,
+        "individual": 34
+      }
+    }
+  },
+  "WireGuard_streaming": {
+    "flows": 190,
+    "records": 1484564,
+    "packets": 1618466,
+    "aggregates": 118735,
+    "groups": {
+      "udp": {
+        "windows": 46332,
+        "flows": 99,
+        "individual": 22083
+      }
+    }
+  },
+  "L2TP IPsec_ssh": {
+    "flows": 5,
+    "records": 206,
+    "packets": 206,
+    "aggregates": 0,
+    "groups": {
+      "udp": {
+        "windows": 3,
+        "flows": 3,
+        "individual": 3
+      }
+    }
+  },
+  "L2TP IPsec_meet": {
+    "flows": 4,
+    "records": 81981,
+    "packets": 91853,
+    "aggregates": 8648,
+    "groups": {
+      "udp": {
+        "windows": 2560,
+        "flows": 2,
+        "individual": 782
+      }
+    }
+  },
+  "L2TP IPsec_non_streaming": {
+    "flows": 1759,
+    "records": 12435430,
+    "packets": 14632530,
+    "aggregates": 1878702,
+    "groups": {
+      "udp": {
+        "windows": 387797,
+        "flows": 1011,
+        "individual": 88846
+      },
+      "tcp": {
+        "windows": 150,
+        "flows": 75,
+        "individual": 149
+      },
+      "icmp": {
+        "windows": 1,
+        "flows": 1,
+        "individual": 1
+      }
+    }
+  },
+  "L2TP IPsec_mail": {
+    "flows": 5,
+    "records": 1088,
+    "packets": 1095,
+    "aggregates": 7,
+    "groups": {
+      "udp": {
+        "windows": 31,
+        "flows": 5,
+        "individual": 25
+      }
+    }
+  },
+  "L2TP IPsec_streaming": {
+    "flows": 182,
+    "records": 1240407,
+    "packets": 1439420,
+    "aggregates": 171774,
+    "groups": {
+      "udp": {
+        "windows": 38705,
+        "flows": 93,
+        "individual": 9395
+      }
+    }
+  },
+  "Non VPN_ssh": {
+    "flows": 43,
+    "records": 11455,
+    "packets": 11626,
+    "aggregates": 163,
+    "groups": {
+      "tcp": {
+        "windows": 129,
+        "flows": 17,
+        "individual": 129
+      },
+      "gre": {
+        "windows": 142,
+        "flows": 4,
+        "individual": 135
+      },
+      "udp": {
+        "windows": 68,
+        "flows": 5,
+        "individual": 35
+      }
+    }
+  },
+  "Non VPN_meet": {
+    "flows": 72,
+    "records": 50460,
+    "packets": 52932,
+    "aggregates": 2386,
+    "groups": {
+      "udp": {
+        "windows": 805,
+        "flows": 14,
+        "individual": 519
+      },
+      "gre": {
+        "windows": 675,
+        "flows": 2,
+        "individual": 464
+      },
+      "tcp": {
+        "windows": 68,
+        "flows": 4,
+        "individual": 68
+      }
+    }
+  },
+  "Non VPN_non_streaming": {
+    "flows": 46191,
+    "records": 17123675,
+    "packets": 18215303,
+    "aggregates": 983616,
+    "groups": {
+      "udp": {
+        "windows": 132376,
+        "flows": 5669,
+        "individual": 63678
+      },
+      "gre": {
+        "windows": 256070,
+        "flows": 1016,
+        "individual": 132611
+      },
+      "tcp": {
+        "windows": 124684,
+        "flows": 9846,
+        "individual": 122817
+      }
+    }
+  },
+  "Non VPN_mail": {
+    "flows": 78,
+    "records": 3737,
+    "packets": 3770,
+    "aggregates": 33,
+    "groups": {
+      "udp": {
+        "windows": 26,
+        "flows": 6,
+        "individual": 16
+      },
+      "gre": {
+        "windows": 45,
+        "flows": 5,
+        "individual": 43
+      },
+      "tcp": {
+        "windows": 25,
+        "flows": 25,
+        "individual": 25
+      }
+    }
+  },
+  "Non VPN_streaming": {
+    "flows": 3807,
+    "records": 2255630,
+    "packets": 2402070,
+    "aggregates": 132644,
+    "groups": {
+      "udp": {
+        "windows": 30279,
+        "flows": 786,
+        "individual": 14964
+      },
+      "gre": {
+        "windows": 31340,
+        "flows": 91,
+        "individual": 17413
+      },
+      "tcp": {
+        "windows": 7290,
+        "flows": 278,
+        "individual": 7128
+      }
+    }
+  }
+}

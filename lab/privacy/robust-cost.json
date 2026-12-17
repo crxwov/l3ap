@@ -1,0 +1,62 @@
+{
+  "app": {
+    "median_ms": 603.0,
+    "p95_ms": 1211.3,
+    "over_one_second": 89,
+    "wire_bytes": 49324978
+  },
+  "app_repeat": {
+    "median_ms": 603.0,
+    "p95_ms": 1211.3,
+    "over_one_second": 89,
+    "wire_bytes": 49325113
+  },
+  "app_10": {
+    "median_ms": 639.5,
+    "p95_ms": 1278.0,
+    "over_one_second": 113,
+    "wire_bytes": 49327677
+  },
+  "app_40": {
+    "median_ms": 776.0,
+    "p95_ms": 1461.35,
+    "over_one_second": 196,
+    "wire_bytes": 49327081
+  },
+  "post": {
+    "median_ms": 535.0,
+    "p95_ms": 1138.1,
+    "over_one_second": 56,
+    "wire_bytes": 49292611
+  },
+  "post_repeat": {
+    "median_ms": 535.0,
+    "p95_ms": 1138.1,
+    "over_one_second": 56,
+    "wire_bytes": 49292545
+  },
+  "post_10": {
+    "median_ms": 579.0,
+    "p95_ms": 1198.45,
+    "over_one_second": 87,
+    "wire_bytes": 49294642
+  },
+  "post_40": {
+    "median_ms": 716.0,
+    "p95_ms": 1387.3,
+    "over_one_second": 163,
+    "wire_bytes": 49293729
+  },
+  "ip": {
+    "median_ms": 625.5,
+    "p95_ms": 1240.3,
+    "over_one_second": 100,
+    "wire_bytes": 51887687
+  },
+  "ip_10": {
+    "median_ms": 662.5,
+    "p95_ms": 1307.3,
+    "over_one_second": 122,
+    "wire_bytes": 51887978
+  }
+}

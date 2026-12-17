@@ -1,0 +1,15 @@
+phase,train,assumed_overhead,n,detected,false_alarms,auc,agreement
+wire,synthetic_app,28,42,42,0,1.0,0
+wire,public_app,28,42,42,0,1.0,0
+wire,synthetic_app,0,42,42,0,1.0,0
+wire,public_app,0,42,42,0,1.0,0
+post,synthetic_app,28,42,42,0,1.0,0
+post,public_app,28,42,42,0,1.0,0
+post,old_post,28,42,42,42,0.502834,42
+post,synthetic_app,0,42,42,0,1.0,0
+post,public_app,0,42,42,0,1.0,0
+post,old_post,0,42,42,42,0.512188,42
+payload,synthetic_app,28,42,0,0,0.499433,42
+payload,public_app,28,42,32,13,0.785714,23
+payload,synthetic_app,0,42,0,0,0.496599,42
+payload,public_app,0,42,32,13,0.782313,23

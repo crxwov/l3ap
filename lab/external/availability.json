@@ -1,0 +1,10 @@
+{
+  "reports": 101,
+  "start": "2026-05-05",
+  "end": "2026-08-17",
+  "disagreement_dates": 80,
+  "pairs": 144,
+  "both_ok": 16,
+  "both_failed": 14,
+  "different": 114
+}

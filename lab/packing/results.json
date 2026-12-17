@@ -1,0 +1,409 @@
+{
+  "size_match": 4307,
+  "count": 4800,
+  "native_vs_model": {
+    "auc": 0.9999232638888889,
+    "tpr": 1.0,
+    "fpr": 0.015,
+    "threshold": 0.17837416056166056,
+    "detected": 1200,
+    "tests": 1200
+  },
+  "negative": {
+    "auc": 0.5066083333333333,
+    "tpr": 0.005,
+    "fpr": 0.0016666666666666668,
+    "threshold": 0.7177037112193361,
+    "detected": 3,
+    "tests": 600
+  },
+  "full": {
+    "packet": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.01,
+      "threshold": 0.011458333333333333,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 97666297,
+      "over_direct": 0.18980441368754564,
+      "over_inner": 0.11286806042714126
+    },
+    "pack": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.005833333333333334,
+      "threshold": 0.021741071428571426,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 93317721,
+      "over_direct": 0.13682856554972034,
+      "over_inner": 0.06331779091359535
+    },
+    "pad": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.0125,
+      "threshold": 0.010659722222222223,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 102069927,
+      "over_direct": 0.24345094858429595,
+      "over_inner": 0.1630456480645508
+    },
+    "pad_delay": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.015,
+      "threshold": 0.011041666666666667,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 102069927,
+      "over_direct": 0.24345094858429595,
+      "over_inner": 0.1630456480645508
+    },
+    "pack_matched": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.005833333333333334,
+      "threshold": 0.021741071428571426,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 102069927,
+      "over_direct": 0.24345094858429595,
+      "over_inner": 0.1630456480645508
+    },
+    "paired": {
+      "benefit": 0.0,
+      "ci": [
+        0.0,
+        0.0
+      ],
+      "only_pad": 0,
+      "only_pack": 0
+    },
+    "paired_simple": {
+      "benefit": 0.0,
+      "ci": [
+        0.0,
+        0.0
+      ],
+      "only_pad": 0,
+      "only_pack": 0
+    },
+    "delay_us": [
+      988.0,
+      1000.0,
+      1000.0
+    ],
+    "direct_bytes": 82086010,
+    "application_bytes": 78560374,
+    "inner_bytes": 87760895
+  },
+  "body": {
+    "packet": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.0075,
+      "threshold": 0.1566221452158952,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 90803238,
+      "over_direct": 0.10619626901100454,
+      "over_inner": 0.0992314442972102
+    },
+    "pack": {
+      "auc": 0.999875,
+      "tpr": 0.9983333333333333,
+      "fpr": 0.005833333333333334,
+      "threshold": 0.3919993894993895,
+      "detected": 1198,
+      "tests": 1200,
+      "bytes": 86883762,
+      "over_direct": 0.058447864623947465,
+      "over_inner": 0.051783673058388935
+    },
+    "pad": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.008333333333333333,
+      "threshold": 0.23968749999999991,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 94948235,
+      "over_direct": 0.15669204776794476,
+      "over_inner": 0.14940929190786045
+    },
+    "pad_delay": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.006666666666666667,
+      "threshold": 0.22410285894660897,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 94948235,
+      "over_direct": 0.15669204776794476,
+      "over_inner": 0.14940929190786045
+    },
+    "pack_matched": {
+      "auc": 0.99991875,
+      "tpr": 0.9991666666666666,
+      "fpr": 0.010833333333333334,
+      "threshold": 0.3504513888888889,
+      "detected": 1199,
+      "tests": 1200,
+      "bytes": 94948235,
+      "over_direct": 0.15669204776794476,
+      "over_inner": 0.14940929190786045
+    },
+    "paired": {
+      "benefit": 0.0008333333333333334,
+      "ci": [
+        0.0,
+        0.0025
+      ],
+      "only_pad": 1,
+      "only_pack": 0
+    },
+    "paired_simple": {
+      "benefit": 0.0008333333333333334,
+      "ci": [
+        0.0,
+        0.0025
+      ],
+      "only_pad": 1,
+      "only_pack": 0
+    },
+    "delay_us": [
+      980.0,
+      1000.0,
+      1000.0
+    ],
+    "direct_bytes": 82086010,
+    "application_bytes": 78560374,
+    "inner_bytes": 82606114,
+    "shuffled": {
+      "auc": 0.4907930555555555,
+      "tpr": 0.0075,
+      "fpr": 0.009166666666666667,
+      "threshold": 0.6976544462481962,
+      "detected": 9,
+      "tests": 1200
+    },
+    "sizes_only": {
+      "pad": {
+        "auc": 0.9999993055555555,
+        "tpr": 1.0,
+        "fpr": 0.008333333333333333,
+        "threshold": 0.2515500992063492,
+        "detected": 1200,
+        "tests": 1200
+      },
+      "pad_delay": {
+        "auc": 0.9999993055555556,
+        "tpr": 1.0,
+        "fpr": 0.008333333333333333,
+        "threshold": 0.2515500992063492,
+        "detected": 1200,
+        "tests": 1200
+      },
+      "pack_matched": {
+        "auc": 0.995013888888889,
+        "tpr": 0.9491666666666667,
+        "fpr": 0.0175,
+        "threshold": 0.5026048430735932,
+        "detected": 1139,
+        "tests": 1200
+      },
+      "paired": {
+        "benefit": 0.050833333333333335,
+        "ci": [
+          0.03916666666666667,
+          0.06333333333333334
+        ],
+        "only_pad": 61,
+        "only_pack": 0
+      },
+      "paired_simple": {
+        "benefit": 0.050833333333333335,
+        "ci": [
+          0.03916666666666667,
+          0.06333333333333334
+        ],
+        "only_pad": 61,
+        "only_pack": 0
+      }
+    },
+    "held_mix": {
+      "pad": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.029166666666666667,
+        "threshold": 0.26521825396825394,
+        "detected": 240,
+        "tests": 240
+      },
+      "pad_delay": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.22083333333333333,
+        "threshold": 0.22663284632034633,
+        "detected": 240,
+        "tests": 240
+      },
+      "pack_matched": {
+        "auc": 0.9941666666666668,
+        "tpr": 1.0,
+        "fpr": 0.85,
+        "threshold": 0.41666125541125537,
+        "detected": 240,
+        "tests": 240
+      },
+      "paired": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      },
+      "paired_simple": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      }
+    },
+    "native_control": {
+      "pad": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.008333333333333333,
+        "threshold": 0.11991909132534136,
+        "detected": 1200,
+        "tests": 1200
+      },
+      "pad_delay": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.010833333333333334,
+        "threshold": 0.07589285714285714,
+        "detected": 1200,
+        "tests": 1200
+      },
+      "pack_matched": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.0175,
+        "threshold": 0.09229166666666667,
+        "detected": 1200,
+        "tests": 1200
+      },
+      "paired": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      },
+      "paired_simple": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      }
+    }
+  },
+  "data": {
+    "packet": {
+      "auc": 0.9998465277777776,
+      "tpr": 0.995,
+      "fpr": 0.0075,
+      "threshold": 0.4119894811071282,
+      "detected": 1194,
+      "tests": 1200,
+      "bytes": 89491928,
+      "over_direct": 0.09022143968259644,
+      "over_inner": 0.09028014686362673
+    },
+    "pack": {
+      "auc": 0.840620138888889,
+      "tpr": 0.355,
+      "fpr": 0.004166666666666667,
+      "threshold": 0.7199622946497947,
+      "detected": 426,
+      "tests": 1200,
+      "bytes": 85986066,
+      "over_direct": 0.04751182326927572,
+      "over_inner": 0.04756823058617643
+    },
+    "pad": {
+      "auc": 0.9994937500000001,
+      "tpr": 0.9841666666666666,
+      "fpr": 0.0125,
+      "threshold": 0.4402428300865801,
+      "detected": 1181,
+      "tests": 1200,
+      "bytes": 93615942,
+      "over_direct": 0.14046159631830069,
+      "over_inner": 0.14052300887446267
+    },
+    "pad_delay": {
+      "auc": 0.9995034722222222,
+      "tpr": 0.985,
+      "fpr": 0.011666666666666667,
+      "threshold": 0.4541416742979245,
+      "detected": 1182,
+      "tests": 1200,
+      "bytes": 93615942,
+      "over_direct": 0.14046159631830069,
+      "over_inner": 0.14052300887446267
+    },
+    "pack_matched": {
+      "auc": 0.9671965277777778,
+      "tpr": 0.7633333333333333,
+      "fpr": 0.016666666666666666,
+      "threshold": 0.6682388618326118,
+      "detected": 916,
+      "tests": 1200,
+      "bytes": 93615942,
+      "over_direct": 0.14046159631830069,
+      "over_inner": 0.14052300887446267
+    },
+    "paired": {
+      "benefit": 0.22166666666666668,
+      "ci": [
+        0.1975,
+        0.245
+      ],
+      "only_pad": 270,
+      "only_pack": 4
+    },
+    "paired_simple": {
+      "benefit": 0.22083333333333333,
+      "ci": [
+        0.19666666666666666,
+        0.24418750000000009
+      ],
+      "only_pad": 270,
+      "only_pack": 5
+    },
+    "delay_us": [
+      977.0,
+      1000.0,
+      1000.0
+    ],
+    "direct_bytes": 82086010,
+    "application_bytes": 78560374,
+    "inner_bytes": 82081590
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "all": {
+    "pairs": 144,
+    "both_ok": 16,
+    "both_failed": 14,
+    "discordant": 114,
+    "days": 101,
+    "days_with_disagreement": 80,
+    "fraction_by_day": 0.792079
+  },
+  "discordant_failure_label": {
+    "timeout": 109,
+    "blocked": 5
+  },
+  "strict_failure_label": {
+    "timeout": 22
+  },
+  "report_gaps_seconds": [
+    8.0,
+    9.0,
+    50.0
+  ],
+  "dependence": {
+    "orientation_counts": [
+      0,
+      114
+    ],
+    "discordant_runs": 6,
+    "max_consecutive_days": 34,
+    "sum_discordant_days": 114
+  },
+  "other_success_each": {
+    "pairs": 144,
+    "both_ok": 16,
+    "both_failed": 14,
+    "discordant": 114,
+    "days": 101,
+    "days_with_disagreement": 80,
+    "fraction_by_day": 0.792079
+  },
+  "same_other_success": {
+    "pairs": 144,
+    "both_ok": 16,
+    "both_failed": 14,
+    "discordant": 114,
+    "days": 101,
+    "days_with_disagreement": 80,
+    "fraction_by_day": 0.792079
+  },
+  "three_common": {
+    "pairs": 144,
+    "both_ok": 16,
+    "both_failed": 14,
+    "discordant": 114,
+    "days": 101,
+    "days_with_disagreement": 80,
+    "fraction_by_day": 0.792079
+  },
+  "all_controls_ok": {
+    "pairs": 32,
+    "both_ok": 10,
+    "both_failed": 0,
+    "discordant": 22,
+    "days": 22,
+    "days_with_disagreement": 17,
+    "fraction_by_day": 0.772727
+  },
+  "monthly": {
+    "2026-05": {
+      "pairs": 50,
+      "both_ok": 12,
+      "both_failed": 0,
+      "discordant": 38,
+      "days": 25,
+      "days_with_disagreement": 19,
+      "fraction_by_day": 0.76
+    },
+    "2026-06": {
+      "pairs": 47,
+      "both_ok": 0,
+      "both_failed": 14,
+      "discordant": 33,
+      "days": 29,
+      "days_with_disagreement": 18,
+      "fraction_by_day": 0.62069
+    },
+    "2026-07": {
+      "pairs": 30,
+      "both_ok": 1,
+      "both_failed": 0,
+      "discordant": 29,
+      "days": 30,
+      "days_with_disagreement": 29,
+      "fraction_by_day": 0.966667
+    },
+    "2026-08": {
+      "pairs": 17,
+      "both_ok": 3,
+      "both_failed": 0,
+      "discordant": 14,
+      "days": 17,
+      "days_with_disagreement": 14,
+      "fraction_by_day": 0.823529
+    }
+  }
+}

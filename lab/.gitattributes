@@ -1,0 +1,5 @@
+# Generated observations are newline-delimited. Keep the sources and summaries diffable.
+*.jsonl text eol=lf -diff
+*.csv text eol=lf
+*.py text eol=lf
+*.json text eol=lf

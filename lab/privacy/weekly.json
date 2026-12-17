@@ -1,0 +1,48 @@
+{
+  "24": {
+    "all": {
+      "groups": 588,
+      "comparable": 342,
+      "mixed": 190,
+      "days": 14,
+      "mixed_days": 12
+    },
+    "direct_ok": {
+      "groups": 34,
+      "comparable": 34,
+      "mixed": 5,
+      "days": 5,
+      "mixed_days": 1
+    },
+    "strict": {
+      "groups": 34,
+      "comparable": 34,
+      "mixed": 5,
+      "days": 5,
+      "mixed_days": 1
+    }
+  },
+  "48": {
+    "all": {
+      "groups": 72,
+      "comparable": 40,
+      "mixed": 20,
+      "days": 2,
+      "mixed_days": 2
+    },
+    "direct_ok": {
+      "groups": 1,
+      "comparable": 1,
+      "mixed": 1,
+      "days": 1,
+      "mixed_days": 1
+    },
+    "strict": {
+      "groups": 1,
+      "comparable": 1,
+      "mixed": 1,
+      "days": 1,
+      "mixed_days": 1
+    }
+  }
+}

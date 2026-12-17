@@ -1,0 +1,2450 @@
+[
+  {
+    "day": "2026-05-05",
+    "provider": 0,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 36.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-05",
+    "provider": 1,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 12,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 38.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-06",
+    "provider": 0,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-06",
+    "provider": 1,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-08",
+    "provider": 0,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-08",
+    "provider": 1,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-09",
+    "provider": 0,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-09",
+    "provider": 1,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-11",
+    "provider": 0,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-11",
+    "provider": 1,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-12",
+    "provider": 0,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-12",
+    "provider": 1,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-05-13",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-13",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-14",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-14",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-15",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-15",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-16",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-16",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-17",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-17",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 11.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-18",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-18",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-19",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-19",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 12.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-20",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-20",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-21",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-21",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-22",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-22",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-23",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-23",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 11.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-24",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-24",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-25",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-25",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-26",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-26",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-27",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 11,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-27",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-28",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-28",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-29",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-29",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-30",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-30",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-31",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-05-31",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 18,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-01",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-01",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-02",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-02",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 11.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-03",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-03",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-04",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-04",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-05",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-05",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-06",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-06",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-07",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-07",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-08",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-08",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-09",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-09",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-10",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 11,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-10",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-11",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-11",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-12",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 3,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 36.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-12",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-13",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 13,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 36.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-13",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-14",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 12,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 36.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-14",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-15",
+    "provider": 0,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 13,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 36.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-15",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 17,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-16",
+    "provider": 0,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 13,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 37.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-16",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 14,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 14.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-17",
+    "provider": 0,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 13,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 37.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-17",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 11.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-18",
+    "provider": 0,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 8,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 36.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-18",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 15,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 11.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-19",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 12.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-20",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 15,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 12.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-21",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 15,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 13.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-22",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 14.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-23",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 15.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-24",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 15,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 12.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-25",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 13.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-27",
+    "provider": 1,
+    "pattern": [
+      false,
+      false
+    ],
+    "successes": 0,
+    "common": 16,
+    "both_live": true,
+    "common_all": 18,
+    "report_gap_seconds": 13.0,
+    "statuses": [
+      "blocked",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-28",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 19,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-29",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 19,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-06-30",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-01",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-02",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-03",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 14,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-04",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 14,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-05",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-06",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-07",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-08",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-09",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-10",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-11",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 11.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-12",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 48.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-13",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-14",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-15",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-16",
+    "provider": 1,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 19,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-07-18",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-19",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-20",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-21",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "blocked",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-07-22",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 14,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-23",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-24",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 14,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-25",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-26",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 14,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 8.0,
+    "statuses": [
+      "blocked",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-07-27",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 14,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 50.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-28",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-29",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-30",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-07-31",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 14,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-01",
+    "provider": 1,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-08-02",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-03",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-04",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 10.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-05",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "blocked",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-08-06",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-07",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 11.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-08",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-09",
+    "provider": 1,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-08-10",
+    "provider": 1,
+    "pattern": [
+      true,
+      true
+    ],
+    "successes": 2,
+    "common": 14,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-08-11",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-12",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "blocked",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-08-13",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 14,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-14",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "blocked",
+      "ok"
+    ]
+  },
+  {
+    "day": "2026-08-15",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-16",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 16,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  },
+  {
+    "day": "2026-08-17",
+    "provider": 1,
+    "pattern": [
+      true,
+      false
+    ],
+    "successes": 1,
+    "common": 15,
+    "both_live": true,
+    "common_all": 20,
+    "report_gap_seconds": 9.0,
+    "statuses": [
+      "ok",
+      "timeout"
+    ]
+  }
+]

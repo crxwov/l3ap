@@ -1,0 +1,40 @@
+{
+  "openssl": "OpenSSL 3.0.15 3 Sep 2024",
+  "calibration_fp": 9,
+  "known": {
+    "n": 480,
+    "hits": 480,
+    "false_alarms": 3,
+    "auc": 1.0
+  },
+  "mix": {
+    "n": 960,
+    "hits": 960,
+    "false_alarms": 0,
+    "auc": 0.9999999999999999
+  },
+  "rsa_mix": {
+    "n": 960,
+    "hits": 960,
+    "false_alarms": 0,
+    "auc": 0.9999999999999999
+  },
+  "http2_known": {
+    "n": 480,
+    "hits": 480,
+    "false_alarms": 480,
+    "auc": 1.0
+  },
+  "http2_mix": {
+    "n": 960,
+    "hits": 960,
+    "false_alarms": 960,
+    "auc": 1.0
+  },
+  "duplicate": {
+    "n": 1440,
+    "hits": 3,
+    "false_alarms": 3,
+    "auc": 0.5
+  }
+}

@@ -1,0 +1,615 @@
+{
+  "direct_replay_vs_repeat": {
+    "auc": 0.5044180555555555,
+    "tpr": 0.018333333333333333,
+    "fpr": 0.016666666666666666,
+    "threshold": 0.6020269660894659,
+    "detected": 22,
+    "tests": 1200
+  },
+  "direct_replay_vs_original": {
+    "auc": 0.9807291666666668,
+    "tpr": 0.5558333333333333,
+    "fpr": 0.005833333333333334,
+    "threshold": 0.883579632173382,
+    "detected": 667,
+    "tests": 1200
+  },
+  "negative_control_cost": {
+    "bytes": 82085802,
+    "over_direct": 2.53394036464627e-06,
+    "avg_dispatch_late_us": 311.85927584919745,
+    "p95_session_max_late_us": 2435.05
+  },
+  "direct_cost": {
+    "bytes": 82085594,
+    "over_direct": 0.0,
+    "avg_dispatch_late_us": 329.76418439716315,
+    "p95_session_max_late_us": 2422.05
+  },
+  "retried_sessions": 96,
+  "discarded_replays": 105,
+  "full": {
+    "packet": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.011666666666666667,
+      "threshold": 0.011607142857142858,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 97666297,
+      "over_direct": 0.18981044347440545,
+      "avg_dispatch_late_us": 2752.229419586392,
+      "p95_session_max_late_us": 13610.549999999983
+    },
+    "pack": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.005833333333333334,
+      "threshold": 0.01875,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 93317721,
+      "over_direct": 0.13683432686130037,
+      "avg_dispatch_late_us": 550.5969464247468,
+      "p95_session_max_late_us": 3811.299999999999
+    },
+    "pad": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.008333333333333333,
+      "threshold": 0.01125,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 102069927,
+      "over_direct": 0.24345725024539622,
+      "avg_dispatch_late_us": 2716.5728030442256,
+      "p95_session_max_late_us": 14319.049999999997
+    },
+    "pad_delay": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.009166666666666667,
+      "threshold": 0.0125,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 102069927,
+      "over_direct": 0.24345725024539622,
+      "avg_dispatch_late_us": 2735.891408927278,
+      "p95_session_max_late_us": 14249.599999999995
+    },
+    "pack_matched": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.0075,
+      "threshold": 0.017291666666666667,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 102069927,
+      "over_direct": 0.24345725024539622,
+      "avg_dispatch_late_us": 587.0953139559349,
+      "p95_session_max_late_us": 4222.1
+    },
+    "vs_pad": {
+      "benefit": 0.0,
+      "ci": [
+        0.0,
+        0.0
+      ],
+      "only_pad": 0,
+      "only_pack": 0,
+      "recalibrated_ci": [
+        0.0,
+        0.0
+      ]
+    },
+    "vs_pad_delay": {
+      "benefit": 0.0,
+      "ci": [
+        0.0,
+        0.0
+      ],
+      "only_pad": 0,
+      "only_pack": 0,
+      "recalibrated_ci": [
+        0.0,
+        0.0
+      ]
+    },
+    "cost_diff_pct_95": 0.0,
+    "sizes_only": {
+      "pad": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.013333333333333334,
+        "threshold": 0.00625,
+        "detected": 1200,
+        "tests": 1200
+      },
+      "pad_delay": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.013333333333333334,
+        "threshold": 0.00625,
+        "detected": 1200,
+        "tests": 1200
+      },
+      "pack_matched": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.0175,
+        "threshold": 0.00625,
+        "detected": 1200,
+        "tests": 1200
+      },
+      "vs_pad": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      },
+      "vs_pad_delay": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      }
+    },
+    "held_mix": {
+      "pad": {
+        "auc": 0.9999999999999999,
+        "tpr": 1.0,
+        "fpr": 0.375,
+        "threshold": 0.015625,
+        "detected": 240,
+        "tests": 240
+      },
+      "pad_delay": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.38333333333333336,
+        "threshold": 0.01625,
+        "detected": 240,
+        "tests": 240
+      },
+      "pack_matched": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.04583333333333333,
+        "threshold": 0.02210069444444444,
+        "detected": 240,
+        "tests": 240
+      },
+      "vs_pad": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      },
+      "vs_pad_delay": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      }
+    }
+  },
+  "body": {
+    "packet": {
+      "auc": 1.0,
+      "tpr": 1.0,
+      "fpr": 0.011666666666666667,
+      "threshold": 0.17164930555555552,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 90803238,
+      "over_direct": 0.10620187508175927,
+      "avg_dispatch_late_us": 2761.8440901914073,
+      "p95_session_max_late_us": 12359.399999999994
+    },
+    "pack": {
+      "auc": 0.9990361111111111,
+      "tpr": 0.9916666666666667,
+      "fpr": 0.006666666666666667,
+      "threshold": 0.39414254148629146,
+      "detected": 1190,
+      "tests": 1200,
+      "bytes": 86883762,
+      "over_direct": 0.05845322871148384,
+      "avg_dispatch_late_us": 669.7338683082335,
+      "p95_session_max_late_us": 3854.299999999999
+    },
+    "pad": {
+      "auc": 0.9999965277777777,
+      "tpr": 1.0,
+      "fpr": 0.0075,
+      "threshold": 0.24558125901875902,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 94948235,
+      "over_direct": 0.15669790974528364,
+      "avg_dispatch_late_us": 2896.778496440542,
+      "p95_session_max_late_us": 13389.749999999998
+    },
+    "pad_delay": {
+      "auc": 0.9999986111111112,
+      "tpr": 1.0,
+      "fpr": 0.005833333333333334,
+      "threshold": 0.24091810966810973,
+      "detected": 1200,
+      "tests": 1200,
+      "bytes": 94948235,
+      "over_direct": 0.15669790974528364,
+      "avg_dispatch_late_us": 2824.1893853355864,
+      "p95_session_max_late_us": 12906.599999999999
+    },
+    "pack_matched": {
+      "auc": 0.9996354166666667,
+      "tpr": 0.9925,
+      "fpr": 0.011666666666666667,
+      "threshold": 0.4245115127927629,
+      "detected": 1191,
+      "tests": 1200,
+      "bytes": 94948235,
+      "over_direct": 0.15669790974528364,
+      "avg_dispatch_late_us": 700.0169329073483,
+      "p95_session_max_late_us": 4202.15
+    },
+    "vs_pad": {
+      "benefit": 0.0075,
+      "ci": [
+        0.0033333333333333335,
+        0.0125
+      ],
+      "only_pad": 9,
+      "only_pack": 0,
+      "recalibrated_ci": [
+        0.0024999999999999467,
+        0.015000000000000013
+      ]
+    },
+    "vs_pad_delay": {
+      "benefit": 0.0075,
+      "ci": [
+        0.0033333333333333335,
+        0.0125
+      ],
+      "only_pad": 9,
+      "only_pack": 0,
+      "recalibrated_ci": [
+        0.0024999999999999467,
+        0.015000000000000013
+      ]
+    },
+    "cost_diff_pct_95": 0.0,
+    "sizes_only": {
+      "pad": {
+        "auc": 0.9999993055555556,
+        "tpr": 1.0,
+        "fpr": 0.008333333333333333,
+        "threshold": 0.2515500992063492,
+        "detected": 1200,
+        "tests": 1200
+      },
+      "pad_delay": {
+        "auc": 0.9999993055555556,
+        "tpr": 1.0,
+        "fpr": 0.008333333333333333,
+        "threshold": 0.2515500992063492,
+        "detected": 1200,
+        "tests": 1200
+      },
+      "pack_matched": {
+        "auc": 0.9950048611111111,
+        "tpr": 0.9475,
+        "fpr": 0.013333333333333334,
+        "threshold": 0.5070691287878788,
+        "detected": 1137,
+        "tests": 1200
+      },
+      "vs_pad": {
+        "benefit": 0.0525,
+        "ci": [
+          0.04083333333333333,
+          0.06583333333333333
+        ],
+        "only_pad": 63,
+        "only_pack": 0
+      },
+      "vs_pad_delay": {
+        "benefit": 0.0525,
+        "ci": [
+          0.04083333333333333,
+          0.06583333333333333
+        ],
+        "only_pad": 63,
+        "only_pack": 0
+      }
+    },
+    "held_mix": {
+      "pad": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.025,
+        "threshold": 0.28469009238310716,
+        "detected": 240,
+        "tests": 240
+      },
+      "pad_delay": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.0625,
+        "threshold": 0.25438492063492063,
+        "detected": 240,
+        "tests": 240
+      },
+      "pack_matched": {
+        "auc": 0.9967708333333333,
+        "tpr": 1.0,
+        "fpr": 0.9333333333333333,
+        "threshold": 0.4722545336607837,
+        "detected": 240,
+        "tests": 240
+      },
+      "vs_pad": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      },
+      "vs_pad_delay": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      }
+    },
+    "exclude_retries": {
+      "pad": {
+        "auc": 0.9999963536679548,
+        "tpr": 1.0,
+        "fpr": 0.007685738684884714,
+        "threshold": 0.2436566558441558,
+        "detected": 1171,
+        "tests": 1171
+      },
+      "pad_delay": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.008539709649871904,
+        "threshold": 0.229156746031746,
+        "detected": 1171,
+        "tests": 1171
+      },
+      "pack_matched": {
+        "auc": 0.9995959864093912,
+        "tpr": 0.9923142613151152,
+        "fpr": 0.011101622544833475,
+        "threshold": 0.42256782280219773,
+        "detected": 1162,
+        "tests": 1171
+      },
+      "vs_pad": {
+        "benefit": 0.007685738684884714,
+        "ci": [
+          0.0034158838599487617,
+          0.012809564474807857
+        ],
+        "only_pad": 9,
+        "only_pack": 0
+      },
+      "vs_pad_delay": {
+        "benefit": 0.007685738684884714,
+        "ci": [
+          0.0034158838599487617,
+          0.012809564474807857
+        ],
+        "only_pad": 9,
+        "only_pack": 0
+      }
+    },
+    "shuffled": {
+      "auc": 0.5065138888888889,
+      "tpr": 0.006666666666666667,
+      "fpr": 0.005,
+      "threshold": 0.6826613031576263,
+      "detected": 8,
+      "tests": 1200
+    }
+  },
+  "data": {
+    "packet": {
+      "auc": 0.9998138888888889,
+      "tpr": 0.9933333333333333,
+      "fpr": 0.01,
+      "threshold": 0.4314989177489177,
+      "detected": 1192,
+      "tests": 1200,
+      "bytes": 89491928,
+      "over_direct": 0.09022696479482128,
+      "avg_dispatch_late_us": 2618.86077437012,
+      "p95_session_max_late_us": 11821.899999999996
+    },
+    "pack": {
+      "auc": 0.8585986111111111,
+      "tpr": 0.39166666666666666,
+      "fpr": 0.008333333333333333,
+      "threshold": 0.7294313152125651,
+      "detected": 470,
+      "tests": 1200,
+      "bytes": 85986066,
+      "over_direct": 0.04751713193425866,
+      "avg_dispatch_late_us": 504.4701103160406,
+      "p95_session_max_late_us": 3299.5499999999993
+    },
+    "pad": {
+      "auc": 0.9994868055555556,
+      "tpr": 0.9833333333333333,
+      "fpr": 0.010833333333333334,
+      "threshold": 0.4550272644022645,
+      "detected": 1180,
+      "tests": 1200,
+      "bytes": 93615942,
+      "over_direct": 0.1404673760416475,
+      "avg_dispatch_late_us": 2593.726523384046,
+      "p95_session_max_late_us": 11691.9
+    },
+    "pad_delay": {
+      "auc": 0.9994340277777778,
+      "tpr": 0.9858333333333333,
+      "fpr": 0.015833333333333335,
+      "threshold": 0.4390006347818847,
+      "detected": 1183,
+      "tests": 1200,
+      "bytes": 93615942,
+      "over_direct": 0.1404673760416475,
+      "avg_dispatch_late_us": 2846.7744506157933,
+      "p95_session_max_late_us": 11089.949999999999
+    },
+    "pack_matched": {
+      "auc": 0.9667118055555556,
+      "tpr": 0.7558333333333334,
+      "fpr": 0.01,
+      "threshold": 0.674624073842824,
+      "detected": 907,
+      "tests": 1200,
+      "bytes": 93615942,
+      "over_direct": 0.1404673760416475,
+      "avg_dispatch_late_us": 537.117626002291,
+      "p95_session_max_late_us": 3559.299999999999
+    },
+    "vs_pad": {
+      "benefit": 0.2275,
+      "ci": [
+        0.20333333333333334,
+        0.2525
+      ],
+      "only_pad": 278,
+      "only_pack": 5,
+      "recalibrated_ci": [
+        0.19497916666666662,
+        0.275
+      ]
+    },
+    "vs_pad_delay": {
+      "benefit": 0.23,
+      "ci": [
+        0.20583333333333334,
+        0.25418750000000007
+      ],
+      "only_pad": 280,
+      "only_pack": 4,
+      "recalibrated_ci": [
+        0.19666666666666666,
+        0.2775000000000001
+      ]
+    },
+    "cost_diff_pct_95": 0.0,
+    "sizes_only": {
+      "pad": {
+        "auc": 0.99949375,
+        "tpr": 0.9816666666666667,
+        "fpr": 0.01,
+        "threshold": 0.47906964563214566,
+        "detected": 1178,
+        "tests": 1200
+      },
+      "pad_delay": {
+        "auc": 0.99949375,
+        "tpr": 0.9816666666666667,
+        "fpr": 0.01,
+        "threshold": 0.47906964563214566,
+        "detected": 1178,
+        "tests": 1200
+      },
+      "pack_matched": {
+        "auc": 0.9674923611111111,
+        "tpr": 0.7733333333333333,
+        "fpr": 0.015,
+        "threshold": 0.6845272946008238,
+        "detected": 928,
+        "tests": 1200
+      },
+      "vs_pad": {
+        "benefit": 0.20833333333333334,
+        "ci": [
+          0.185,
+          0.23166666666666666
+        ],
+        "only_pad": 256,
+        "only_pack": 6
+      },
+      "vs_pad_delay": {
+        "benefit": 0.20833333333333334,
+        "ci": [
+          0.185,
+          0.23166666666666666
+        ],
+        "only_pad": 256,
+        "only_pack": 6
+      }
+    },
+    "held_mix": {
+      "pad": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.004166666666666667,
+        "threshold": 0.4693403298090798,
+        "detected": 240,
+        "tests": 240
+      },
+      "pad_delay": {
+        "auc": 1.0,
+        "tpr": 1.0,
+        "fpr": 0.0,
+        "threshold": 0.466113175019425,
+        "detected": 240,
+        "tests": 240
+      },
+      "pack_matched": {
+        "auc": 0.6189236111111112,
+        "tpr": 1.0,
+        "fpr": 0.9916666666666667,
+        "threshold": 0.6801785714285712,
+        "detected": 240,
+        "tests": 240
+      },
+      "vs_pad": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      },
+      "vs_pad_delay": {
+        "benefit": 0.0,
+        "ci": [
+          0.0,
+          0.0
+        ],
+        "only_pad": 0,
+        "only_pack": 0
+      }
+    }
+  }
+}

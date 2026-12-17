@@ -1,0 +1,49 @@
+protocol,mode,test,auc,vpn,normal,detected,false_alarms
+L2TP,signed,streaming,0.89231,2000,2000,1524,180
+L2TP,signed,meet,0.76064,878,1548,320,30
+L2TP,unsigned,streaming,0.89696,2000,2000,1965,556
+L2TP,unsigned,meet,0.82576,878,1548,517,132
+L2TP,capped,streaming,0.8873,2000,2000,1519,179
+L2TP,capped,meet,0.76636,878,1548,309,27
+L2TP,direction,streaming,0.6664,2000,2000,1203,785
+L2TP,direction,meet,0.59195,878,1548,249,470
+L2TP IPsec,signed,streaming,0.98216,2000,2000,1631,4
+L2TP IPsec,signed,meet,0.96541,2000,1548,1375,27
+L2TP IPsec,unsigned,streaming,0.99928,2000,2000,1869,0
+L2TP IPsec,unsigned,meet,0.92387,2000,1548,1630,247
+L2TP IPsec,capped,streaming,0.98421,2000,2000,1636,4
+L2TP IPsec,capped,meet,0.97204,2000,1548,1384,23
+L2TP IPsec,direction,streaming,0.67655,2000,2000,1000,472
+L2TP IPsec,direction,meet,0.72071,2000,1548,1044,308
+OpenVPN,signed,streaming,0.99963,2000,2000,1996,46
+OpenVPN,signed,meet,0.99528,1440,1548,1432,43
+OpenVPN,unsigned,streaming,0.99638,2000,2000,1993,208
+OpenVPN,unsigned,meet,0.99994,1440,1548,1440,46
+OpenVPN,capped,streaming,0.99949,2000,2000,1987,42
+OpenVPN,capped,meet,0.99267,1440,1548,1350,34
+OpenVPN,direction,streaming,0.87308,2000,2000,1824,745
+OpenVPN,direction,meet,0.71019,1440,1548,796,597
+PPTP,signed,streaming,0.94869,2000,2000,1719,257
+PPTP,signed,meet,0.90658,1138,1548,649,98
+PPTP,unsigned,streaming,0.99114,2000,2000,1964,184
+PPTP,unsigned,meet,0.82976,1138,1548,695,78
+PPTP,capped,streaming,0.94705,2000,2000,1698,247
+PPTP,capped,meet,0.91156,1138,1548,653,84
+PPTP,direction,streaming,0.66509,2000,2000,1190,772
+PPTP,direction,meet,0.82897,1138,1548,1025,505
+SSTP,signed,streaming,0.99992,2000,2000,1999,52
+SSTP,signed,meet,0.998,2000,1548,2000,58
+SSTP,unsigned,streaming,0.99889,2000,2000,1995,163
+SSTP,unsigned,meet,0.99995,2000,1548,1997,18
+SSTP,capped,streaming,0.99956,2000,2000,1995,66
+SSTP,capped,meet,0.998,2000,1548,1995,37
+SSTP,direction,streaming,0.86518,2000,2000,1791,790
+SSTP,direction,meet,0.88407,2000,1548,1958,676
+WireGuard,signed,streaming,0.99387,2000,2000,1813,22
+WireGuard,signed,meet,0.97323,1062,1548,1004,225
+WireGuard,unsigned,streaming,0.99997,2000,2000,1971,1
+WireGuard,unsigned,meet,0.99323,1062,1548,1046,193
+WireGuard,capped,streaming,0.99314,2000,2000,1715,32
+WireGuard,capped,meet,0.97285,1062,1548,1004,247
+WireGuard,direction,streaming,0.70368,2000,2000,1139,597
+WireGuard,direction,meet,0.6984,1062,1548,583,442
