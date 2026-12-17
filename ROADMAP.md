@@ -24,6 +24,7 @@ Full public archive re-evaluated. UDP, TCP and GRE controls matched by family, p
 - [x] Check whether the aggregate-volume control survives when an IP-only sender cannot see future writes.
 
 - [x] Match the application release clock and audit measurement bias. A full inner exchange remains separable in the serialized model.
-- [ ] Check sensitivity to overlapping feedback and non-loopback arrival times.
+- [x] Compare local timing with both directions of ordinary TCP from all five USBVPN2022 non-VPN files.
+- [ ] Check overlapping feedback and independent residential arrival times.
 
 Decision: no transport selected. Application controls and connectivity observations are insufficient for a field claim about recognition.
