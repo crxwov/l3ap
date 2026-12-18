@@ -1,0 +1,24 @@
+[Unit]
+Description=l3ap/2 isolated test server (h3 + h2 reverse-proxy decoy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=l3ap
+Group=l3ap
+WorkingDirectory=/opt/l3ap
+ExecStart=/opt/l3ap/venv/bin/python -B /opt/l3ap/transport/l3ap_node.py --config /etc/l3ap/config.json --lib /opt/l3ap/lib/libl3ap.so
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/l3ap /opt/l3ap
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,87 @@
+{
+  "sessions": 600,
+  "note": "Offline length+count+turn model over real captured loopback workload sizes (profiles.jsonl), matched 1100B chunking and nominal 36B QUIC+UDP overhead. Note: l3ap2_split_h3stream omits inner TLS/timing; nested TLS timing & real TSPU behavior remain separate.",
+  "results": {
+    "null_control": {
+      "overhead_pct": 0.0,
+      "avg_packets": 63.36,
+      "familiar": {
+        "auc": 0.5,
+        "tpr_1pct": 0.0167,
+        "fpr": 0.0167,
+        "n_pairs": 120
+      },
+      "mix": {
+        "auc": 0.5,
+        "tpr_1pct": 0.025,
+        "fpr": 0.025,
+        "n_pairs": 120
+      }
+    },
+    "l3ap2_split_h3stream": {
+      "overhead_pct": 0.0,
+      "avg_packets": 63.36,
+      "familiar": {
+        "auc": 0.5,
+        "tpr_1pct": 0.0167,
+        "fpr": 0.0167,
+        "n_pairs": 120
+      },
+      "mix": {
+        "auc": 0.5,
+        "tpr_1pct": 0.025,
+        "fpr": 0.025,
+        "n_pairs": 120
+      }
+    },
+    "l3ap2_split_dgram_off": {
+      "overhead_pct": 1.52,
+      "avg_packets": 63.36,
+      "familiar": {
+        "auc": 1.0,
+        "tpr_1pct": 1.0,
+        "fpr": 0.0167,
+        "n_pairs": 120
+      },
+      "mix": {
+        "auc": 1.0,
+        "tpr_1pct": 1.0,
+        "fpr": 0.0,
+        "n_pairs": 120
+      }
+    },
+    "l3ap2_split_bucket": {
+      "overhead_pct": 5.66,
+      "avg_packets": 63.36,
+      "familiar": {
+        "auc": 1.0,
+        "tpr_1pct": 1.0,
+        "fpr": 0.0167,
+        "n_pairs": 120
+      },
+      "mix": {
+        "auc": 1.0,
+        "tpr_1pct": 1.0,
+        "fpr": 0.0,
+        "n_pairs": 120
+      }
+    },
+    "connect_ip_l3": {
+      "overhead_pct": 7.07,
+      "avg_packets": 92.66,
+      "familiar": {
+        "auc": 0.9998,
+        "tpr_1pct": 1.0,
+        "fpr": 0.0333,
+        "n_pairs": 120
+      },
+      "mix": {
+        "auc": 1.0,
+        "tpr_1pct": 1.0,
+        "fpr": 0.0,
+        "n_pairs": 120
+      }
+    }
+  },
+  "aioquic_smoke_verified_bytes": 39225
+}

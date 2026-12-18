@@ -1,0 +1,11 @@
+{
+  "listen_host": "0.0.0.0",
+  "listen_port": 18443,
+  "tunnel_path": "/api/v1/sync",
+  "psk_hex": "REPLACE_WITH_64_HEX_CHARS_FROM_OPENSSL_RAND_HEX_32",
+  "cert_path": "/etc/l3ap/fullchain.pem",
+  "key_path": "/etc/l3ap/privkey.pem",
+  "decoy_upstream_host": "127.0.0.1",
+  "decoy_upstream_port": 8080,
+  "shaping": 0
+}

@@ -1,9 +1,14 @@
 cmake_minimum_required(VERSION 3.16)
 project(l3ap LANGUAGES CXX)
-add_library(l3ap STATIC l3ap.cpp)
+
+add_library(l3ap STATIC crypto.cpp decoy.cpp l3ap.cpp tun_linux.cpp)
 target_include_directories(l3ap PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(l3ap PUBLIC cxx_std_17)
 set_target_properties(l3ap PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(WIN32)
+    target_link_libraries(l3ap PUBLIC bcrypt)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(test_core test_core.cpp)

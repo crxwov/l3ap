@@ -1,0 +1,38 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and test C++17 core
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror crypto.cpp decoy.cpp l3ap.cpp tun_linux.cpp test_core.cpp -o test_core
+          ./test_core
+          g++ -std=c++17 -O2 -shared -fPIC -Wall -Wextra -Wpedantic -Werror crypto.cpp decoy.cpp l3ap.cpp tun_linux.cpp lab_bridge.cpp -o libl3ap.so
+      - name: Install lab dependencies
+        run: python -m pip install -r lab/requirements.txt
+      - name: Run historical lab checks
+        run: python -B lab/check.py
+      - name: Run l3ap/2 h3+h2 E2E and Initial audit
+        env:
+          L3AP_LIB: ${{ github.workspace }}/libl3ap.so
+        run: python -B lab/v2/test_h3_h2_e2e.py
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test C++17 core (CMake)
+        run: |
+          cmake -S . -B build -DBUILD_TESTING=ON
+          cmake --build build --config Release
+          ctest --test-dir build -C Release --output-on-failure
