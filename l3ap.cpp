@@ -259,6 +259,7 @@ bool Session::start_bulk_probe(unsigned lane, uint32_t total_bytes, uint64_t now
     l.probe_active = true;
     l.probe_expected = target;
     l.probe_rx = 0;
+    l.probe_rx_mask = 0;
     l.probe_id++;
     if (!l.probe_id) l.probe_id = 1;
     l.last_rx_ms = now;
@@ -381,6 +382,8 @@ bool Session::send_stream(uint32_t stream_id, const uint8_t* data, size_t len, u
     int idx = find_stream(stream_id, true);
     if (idx < 0) return false;
     auto& st = streams_[idx];
+    // Prevent silently overrunning the 64 KB replay buffer when more than 64 KB is unacked.
+    if (st.tx_next - st.tx_acked + len > stream_replay_cap) return false;
     uint64_t off = st.tx_next;
     out = {};
     out.path = lane;
@@ -394,11 +397,13 @@ bool Session::send_stream(uint32_t stream_id, const uint8_t* data, size_t len, u
     apply_padding(out, 0);
     st.tx_next += len;
     if (len) store_stream_replay(st, data, len);
-    if (flags & static_cast<uint8_t>(StreamFlag::Fin)) st.tx_fin_pending = 1;
-    if (flags & static_cast<uint8_t>(StreamFlag::Reset)) st.active = false;
+    if (flags & static_cast<uint8_t>(StreamFlag::Fin)) {
+        st.tx_fin_pending = 1;
+        st.tx_fin_sent = true;
+    }
+    if (flags & static_cast<uint8_t>(StreamFlag::Reset)) st = {};
     lanes_[lane].bytes_tx += out.size;
     lanes_[lane].last_tx_ms = now;
-    lanes_[lane].awaiting_bulk = true;
     data_bytes_tx_ += len;
     wire_bytes_tx_ += out.size;
     return true;
@@ -565,6 +570,17 @@ void Session::record_timeout_round(unsigned lane, uint64_t now) {
     }
 }
 
+void Session::maybe_release_stream(StreamState& st) {
+    if (!st.active) return;
+    bool tx_done = st.tx_fin_sent && !st.tx_fin_pending && st.tx_acked == st.tx_next;
+    bool rx_done = st.rx_fin_seen;
+    bool uni_tx_done = tx_done && !st.remote_open && st.rx_next == 0;
+    // Never release on rx_fin_seen alone: peer may half-close while waiting for our response + FIN.
+    if ((tx_done && rx_done) || uni_tx_done) {
+        st = {};
+    }
+}
+
 void Session::check_lane_health(uint64_t now) {
     for (unsigned i = 0; i < max_lanes; ++i) {
         auto& l = lanes_[i];
@@ -576,14 +592,21 @@ void Session::check_lane_health(uint64_t now) {
         bool probe_stalled = l.probe_active && l.probe_rx >= 8192 &&
                              l.probe_rx < l.probe_expected &&
                              now >= l.last_rx_ms && now - l.last_rx_ms >= l.stall_timeout();
-        bool stream_stalled = l.awaiting_bulk &&
-                              l.stream_rx_since_open >= stall_low_bytes &&
-                              l.stream_rx_since_open <= stall_high_bytes &&
-                              now >= l.last_rx_ms && now - l.last_rx_ms >= l.stall_timeout();
+        bool stream_stalled = false;
+        if (i == active_lane_ && now >= l.last_rx_ms && now - l.last_rx_ms >= l.stall_timeout()) {
+            // Only flag a stream stall when there is active unacked traffic AND rx stopped in the 12-28 KB zone.
+            for (const auto& st : streams_) {
+                if (st.active && !st.rx_fin_seen && st.tx_next > st.tx_acked &&
+                    st.rx_bytes_since_open >= stall_low_bytes &&
+                    st.rx_bytes_since_open <= stall_high_bytes) {
+                    stream_stalled = true;
+                    break;
+                }
+            }
+        }
         if (probe_stalled || stream_stalled) {
             l.state = LaneState::Stalled16K;
             l.probe_active = false;
-            l.awaiting_bulk = false;
             ++l.stall_16k_count;
             l.hold_until_ms = now + std::max<uint64_t>(2000, l.hold_backoff_ms);
             l.hold_backoff_ms = std::min<uint64_t>(l.hold_backoff_ms * 2, 32000);
@@ -723,11 +746,13 @@ void Session::handle_control(const uint8_t* payload, size_t len, unsigned path, 
             uint32_t pid = read_be32(payload + 2);
             uint32_t total = read_be32(payload + 6);
             if (lane < max_lanes && lanes_[lane].bound && total >= 1 && total <= 262144) {
-                probe_tx_active_ = true;
-                probe_tx_lane_ = lane;
-                probe_tx_id_ = pid;
-                probe_tx_offset_ = 0;
-                probe_tx_total_ = total;
+                auto& pl = lanes_[lane];
+                pl.probe_tx_active = true;
+                pl.probe_tx_id = pid;
+                pl.probe_tx_offset = 0;
+                pl.probe_tx_total = total;
+                pl.probe_tx_next_ms = now;
+                pl.probe_tx_burst = 0;
             }
             break;
         }
@@ -753,8 +778,24 @@ void Session::handle_control(const uint8_t* payload, size_t len, unsigned path, 
             int idx = find_stream(sid, false);
             if (idx >= 0) {
                 auto& st = streams_[idx];
-                if (acked > st.tx_acked && acked <= st.tx_next) st.tx_acked = acked;
-                if (st.tx_acked == st.tx_next) lanes_[active_lane_].awaiting_bulk = false;
+                if (acked > st.tx_acked && acked <= st.tx_next) {
+                    st.tx_acked = acked;
+                    if (acked > st.replay_base) {
+                        size_t trim = size_t(std::min<uint64_t>(acked - st.replay_base, st.replay.size()));
+                        if (trim) st.replay.erase(st.replay.begin(), st.replay.begin() + ptrdiff_t(trim));
+                        st.replay_base = acked;
+                        st.replay_len = st.replay.size();
+                    }
+                }
+                if (st.tx_acked == st.tx_next) {
+                    st.tx_fin_pending = 0;
+                    st.replay_pending = false;
+                } else {
+                    // Kick replay on the active lane without requiring a migration first.
+                    st.replay_pending = true;
+                    st.replay_cursor = std::max(st.tx_acked, st.replay_base);
+                }
+                maybe_release_stream(st);
             }
             break;
         }
@@ -888,11 +929,10 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
             auto& st = streams_[idx];
             if (flags & static_cast<uint8_t>(StreamFlag::Open)) {
                 st.remote_open = true;
-                l.stream_rx_since_open = 0;
+                st.rx_bytes_since_open = 0;
             }
             if (flags & static_cast<uint8_t>(StreamFlag::Reset)) {
-                st.active = false;
-                l.awaiting_bulk = false;
+                st = {};
                 ev.kind = DeliveredEvent::Kind::StreamData;
                 ev.id = sid;
                 ev.offset = off;
@@ -900,45 +940,57 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
                 ev.path = lane;
                 return true;
             }
-            if (flags & static_cast<uint8_t>(StreamFlag::Fin)) {
-                l.awaiting_bulk = false;
-            }
             // Deduplicate overlapping bytes from seamless migration replays.
             if (off < st.rx_next) {
                 uint64_t overlap = st.rx_next - off;
                 if (overlap >= plen && !(flags & static_cast<uint8_t>(StreamFlag::Fin))) return false;
+                if (flags & static_cast<uint8_t>(StreamFlag::Fin)) st.rx_fin_seen = true;
                 if (overlap >= plen) {
                     ev.kind = DeliveredEvent::Kind::StreamData;
                     ev.id = sid;
                     ev.offset = st.rx_next;
                     ev.flags = flags;
                     ev.path = lane;
+                    maybe_release_stream(st);
                     return true;
                 }
                 size_t keep = size_t(plen - overlap);
                 std::memcpy(ev.data, data + 16 + overlap, keep);
                 st.rx_next += keep;
-                l.stream_rx_since_open += uint32_t(keep);
+                st.rx_bytes_since_open += uint32_t(keep);
                 ev.kind = DeliveredEvent::Kind::StreamData;
                 ev.id = sid;
                 ev.offset = off + overlap;
                 ev.flags = flags;
                 ev.path = lane;
                 ev.size = unsigned(keep);
-                if (l.stream_rx_since_open > stall_high_bytes) l.awaiting_bulk = false;
+                maybe_release_stream(st);
                 return true;
             }
-            if (off > st.rx_next) return false;  // out-of-order gap waits for replay/stream order
+            if (off > st.rx_next) {
+                // Gap detected: request replay from st.rx_next (rate-limited to 1 per 50 ms per stream).
+                if (now >= st.last_resume_ms + 50 || st.last_resume_ms == 0) {
+                    st.last_resume_ms = now ? now : 1;
+                    uint8_t msg[17]{};
+                    msg[0] = static_cast<uint8_t>(CtrlType::StreamResume);
+                    write_be32(msg + 1, sid);
+                    write_be64(msg + 5, st.rx_next);
+                    write_be32(msg + 13, lanes_[lane].epoch);
+                    queue_control(msg, sizeof(msg), now, false);
+                }
+                return false;
+            }
             if (plen) std::memcpy(ev.data, data + 16, plen);
             st.rx_next += plen;
-            l.stream_rx_since_open += plen;
-            if (l.stream_rx_since_open > stall_high_bytes) l.awaiting_bulk = false;
+            st.rx_bytes_since_open += plen;
+            if (flags & static_cast<uint8_t>(StreamFlag::Fin)) st.rx_fin_seen = true;
             ev.kind = DeliveredEvent::Kind::StreamData;
             ev.id = sid;
             ev.offset = off;
             ev.flags = flags;
             ev.path = lane;
             ev.size = plen;
+            maybe_release_stream(st);
             return true;
         }
         case FrameType::UdpDatagram: {
@@ -957,14 +1009,22 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
             if (len < 16) return false;
             uint8_t pl = data[1];
             uint32_t pid = read_be32(data + 2);
+            uint32_t off = read_be32(data + 6);
             uint32_t total = read_be32(data + 10);
             uint16_t plen = read_be16(data + 14);
-            if (pl != lane || 16 + plen > len || !total) return false;
+            if (pl != lane || 16 + plen > len || !total || off >= total) return false;
             if (l.probe_id != pid) {
                 l.probe_id = pid;
                 l.probe_rx = 0;
+                l.probe_rx_mask = 0;
                 l.probe_expected = total;
                 l.probe_active = true;
+            }
+            unsigned cidx = off / max_chunk;
+            if (cidx < 64) {
+                uint64_t bit = uint64_t{1} << cidx;
+                if (l.probe_rx_mask & bit) return false;  // duplicate chunk
+                l.probe_rx_mask |= bit;
             }
             l.probe_rx += plen;
             if (l.probe_rx >= total) {
@@ -1003,6 +1063,7 @@ void Session::emit_replay_chunk(uint64_t now, Frame& out, bool& emitted) {
             continue;
         }
         size_t take = size_t(std::min<uint64_t>(avail, max_chunk));
+        if (!can_send_bytes(active_lane_, unsigned(16 + take))) continue;
         size_t buf_off = size_t(st.replay_cursor - st.replay_base);
         if (buf_off + take > st.replay.size()) {
             st.replay_pending = false;
@@ -1054,33 +1115,7 @@ bool Session::poll(uint64_t now, Frame& out) {
         return true;
     }
 
-    if (probe_tx_active_) {
-        uint32_t rem = probe_tx_total_ > probe_tx_offset_ ? probe_tx_total_ - probe_tx_offset_ : 0;
-        if (!rem) {
-            probe_tx_active_ = false;
-        } else {
-            uint16_t chunk = uint16_t(std::min<uint32_t>(rem, max_chunk));
-            out = {};
-            out.path = probe_tx_lane_;
-            out.data[0] = static_cast<uint8_t>(FrameType::BulkProbe);
-            out.data[1] = uint8_t(probe_tx_lane_);
-            write_be32(out.data + 2, probe_tx_id_);
-            write_be32(out.data + 6, probe_tx_offset_);
-            write_be32(out.data + 10, probe_tx_total_);
-            write_be16(out.data + 14, chunk);
-            out.size = unsigned(16 + chunk);
-            probe_tx_offset_ += chunk;
-            if (probe_tx_offset_ >= probe_tx_total_) probe_tx_active_ = false;
-            lanes_[out.path].bytes_tx += out.size;
-            wire_bytes_tx_ += out.size;
-            return true;
-        }
-    }
-
-    bool replayed = false;
-    emit_replay_chunk(now, out, replayed);
-    if (replayed) return true;
-
+    // Control retries take priority over stream replays and bulk probes.
     for (auto i = ctrl_base_; i < ctrl_next_; ++i) {
         auto& slot = ctrl_slots_[i % window];
         if (!slot.attempts || now < slot.sent || now - slot.sent < slot.wait) continue;
@@ -1105,6 +1140,41 @@ bool Session::poll(uint64_t now, Frame& out) {
         slot.sent = now;
         slot.wait *= 2;
         lanes_[retry_lane].bytes_tx += out.size;
+        wire_bytes_tx_ += out.size;
+        return true;
+    }
+
+    bool replayed = false;
+    emit_replay_chunk(now, out, replayed);
+    if (replayed) return true;
+
+    // Per-lane paced bulk probe emission (max 6 chunks per 5 ms window, respects cwnd).
+    for (unsigned lane = 0; lane < max_lanes; ++lane) {
+        auto& l = lanes_[lane];
+        if (!l.probe_tx_active || now < l.probe_tx_next_ms) continue;
+        uint32_t rem = l.probe_tx_total > l.probe_tx_offset ? l.probe_tx_total - l.probe_tx_offset : 0;
+        if (!rem) {
+            l.probe_tx_active = false;
+            continue;
+        }
+        uint16_t chunk = uint16_t(std::min<uint32_t>(rem, max_chunk));
+        if (!can_send_bytes(lane, unsigned(16 + chunk))) continue;
+        out = {};
+        out.path = lane;
+        out.data[0] = static_cast<uint8_t>(FrameType::BulkProbe);
+        out.data[1] = uint8_t(lane);
+        write_be32(out.data + 2, l.probe_tx_id);
+        write_be32(out.data + 6, l.probe_tx_offset);
+        write_be32(out.data + 10, l.probe_tx_total);
+        write_be16(out.data + 14, chunk);
+        out.size = unsigned(16 + chunk);
+        l.probe_tx_offset += chunk;
+        if (++l.probe_tx_burst >= 6) {
+            l.probe_tx_burst = 0;
+            l.probe_tx_next_ms = now + 5;
+        }
+        if (l.probe_tx_offset >= l.probe_tx_total) l.probe_tx_active = false;
+        l.bytes_tx += out.size;
         wire_bytes_tx_ += out.size;
         return true;
     }

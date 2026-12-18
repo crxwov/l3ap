@@ -263,7 +263,7 @@ void test_sticky_auth_bulk_and_16k_migration() {
     assert(client.start_bulk_probe(1, bulk_probe_min, 80, probe1));
     assert(server.receive(probe1.data, probe1.size, 1, 85, ev));
     ev_s.clear(); ev_c.clear();
-    for (uint64_t t = 90; t <= 160; t += 10) pump_pair(client, server, t, ev_s, ev_c);
+    for (uint64_t t = 90; t <= 160; t += 10) pump_pair(client, server, t, ev_s, ev_c, true);
     assert(client.lane_stats(1).bulk_32k_ok);
     bool saw_probe_done = false;
     for (const auto& e : ev_c) {
@@ -384,6 +384,159 @@ void test_udp_and_l3_fragmentation() {
 
 }  // namespace
 
+void test_review_defects_1_to_6() {
+    uint8_t psk[psk_len]{};
+    uint8_t sid[session_id_len]{};
+    for (unsigned i = 0; i < psk_len; ++i) psk[i] = uint8_t(0x55 + i);
+    for (unsigned i = 0; i < session_id_len; ++i) sid[i] = uint8_t(0xc0 + i);
+
+    Session c, s;
+    c.init_auth(psk, sid, false);
+    s.init_auth(psk, sid, true);
+    assert(c.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(c.register_lane(1, LaneKind::H2Tcp, 1, 0));
+    assert(s.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(s.register_lane(1, LaneKind::H2Tcp, 1, 0));
+
+    // Defect 1: Lost StreamData recovers on same lane via auto StreamResume (no migration needed).
+    Frame f{};
+    DeliveredEvent ev{};
+    std::vector<uint8_t> sent, recv;
+    assert(c.open_stream(10, 10, f));
+    assert(s.receive(f.data, f.size, 0, 11, ev));
+    for (int i = 0; i < 4; ++i) {
+        std::vector<uint8_t> chunk(1000, uint8_t(0x10 + i));
+        assert(c.send_stream(10, chunk.data(), chunk.size(), 0, 20 + i, f));
+        sent.insert(sent.end(), chunk.begin(), chunk.end());
+        if (i == 1) continue;  // drop chunk #1
+        if (s.receive(f.data, f.size, 0, 25 + i, ev) && ev.kind == DeliveredEvent::Kind::StreamData) {
+            recv.insert(recv.end(), ev.data, ev.data + ev.size);
+        }
+    }
+    std::vector<DeliveredEvent> ev_s, ev_c;
+    for (uint64_t t = 30; t <= 120; t += 10) pump_pair(c, s, t, ev_s, ev_c);
+    for (const auto& e : ev_s) {
+        if (e.kind == DeliveredEvent::Kind::StreamData && e.id == 10) {
+            recv.insert(recv.end(), e.data, e.data + e.size);
+        }
+    }
+    assert(recv == sent);
+    assert(c.active_lane() == 0);
+    assert(c.migrations() == 0);
+
+    // Defect 2: Cannot overrun the 64 KB unacked replay buffer.
+    Session c2, s2;
+    c2.init_auth(psk, sid, false);
+    s2.init_auth(psk, sid, true);
+    assert(c2.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(s2.register_lane(0, LaneKind::H3Udp, 1, 0));
+    std::vector<uint8_t> full(1024, 0xAB);
+    for (int i = 0; i < 64; ++i) {
+        assert(c2.send_stream(1, full.data(), full.size(), 0, 10, f));
+        if (i < 32) assert(s2.receive(f.data, f.size, 0, 11, ev));
+    }
+    assert(!c2.send_stream(1, full.data(), 1, 0, 10, f));  // blocked at 64 KB unacked!
+    Frame rf2{};
+    assert(s2.send_stream_resume(1, 12, rf2));
+    c2.receive(rf2.data, rf2.size, 0, 13, ev);
+    assert(c2.stream_tx_acked(1) == 32768);
+    assert(c2.send_stream(1, full.data(), 1024, 0, 14, f));  // space freed cleanly!
+
+    // Defect 3: >16 sequential FIN-closed streams reuse slots cleanly (tx_fin_pending cleared).
+    Session c3b, s3b;
+    c3b.init_auth(psk, sid, false);
+    s3b.init_auth(psk, sid, true);
+    assert(c3b.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(s3b.register_lane(0, LaneKind::H3Udp, 1, 0));
+    for (uint32_t st_id = 100; st_id < 124; ++st_id) {
+        uint8_t msg[32]{uint8_t(st_id)};
+        assert(c3b.send_stream(st_id, msg, sizeof(msg), static_cast<uint8_t>(StreamFlag::Open), st_id, f));
+        assert(s3b.receive(f.data, f.size, 0, st_id, ev));
+        assert(c3b.send_stream(st_id, msg, sizeof(msg), static_cast<uint8_t>(StreamFlag::Fin), st_id, f));
+        assert(s3b.receive(f.data, f.size, 0, st_id, ev));
+        Frame rf_c{}, rf_s{};
+        assert(s3b.send_stream(st_id, msg, sizeof(msg), static_cast<uint8_t>(StreamFlag::Fin), st_id, rf_s));
+        assert(c3b.receive(rf_s.data, rf_s.size, 0, st_id, ev));
+        assert(c3b.send_stream_resume(st_id, st_id, rf_c));
+        assert(s3b.send_stream_resume(st_id, st_id, rf_s));
+        c3b.receive(rf_s.data, rf_s.size, 0, st_id, ev);
+        s3b.receive(rf_c.data, rf_c.size, 0, st_id, ev);
+    }
+
+    // Defect 4: Idle keep-alive stream after 16 KB response MUST NOT trigger Stalled16K.
+    Session c4, s4;
+    c4.init_auth(psk, sid, false);
+    s4.init_auth(psk, sid, true);
+    assert(c4.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(c4.register_lane(1, LaneKind::H2Tcp, 1, 0));
+    assert(s4.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(s4.register_lane(1, LaneKind::H2Tcp, 1, 0));
+    assert(c4.open_stream(5, 10, f));
+    assert(s4.receive(f.data, f.size, 0, 11, ev));
+    // Receive 16 KB on client stream 5 with tx_next == tx_acked (idle keep-alive).
+    for (int i = 0; i < 16; ++i) {
+        std::vector<uint8_t> chunk(1000, uint8_t(i));
+        assert(s4.send_stream(5, chunk.data(), chunk.size(), 0, 20 + i, f));
+        assert(c4.receive(f.data, f.size, 0, 25 + i, ev));
+    }
+    assert(!c4.poll(5000, f));
+    assert(c4.lane_stats(0).stall_16k_count == 0);
+    assert(c4.active_lane() == 0);
+
+    // Defect 5 & 6: cwnd backpressure + pacing + concurrent per-lane BulkProbe + duplicate chunk dedup.
+    Session c5, s5;
+    c5.init_auth(psk, sid, false);
+    s5.init_auth(psk, sid, true);
+    assert(c5.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(c5.register_lane(1, LaneKind::H2Tcp, 1, 0));
+    assert(s5.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(s5.register_lane(1, LaneKind::H2Tcp, 1, 0));
+
+    Frame p0{}, p1{};
+    assert(c5.start_bulk_probe(0, bulk_probe_min, 10, p0));
+    assert(s5.receive(p0.data, p0.size, 0, 11, ev));
+    assert(c5.start_bulk_probe(1, bulk_probe_min, 10, p1));
+    assert(s5.receive(p1.data, p1.size, 1, 11, ev));
+
+    // Saturate cwnd on server -> poll emits NO BulkProbe frames on lane 0 while congested.
+    s5.update_carrier(0, CarrierFeedback{40, 10, 1000, 1000, 1000000, 1100, true});
+    s5.update_carrier(1, CarrierFeedback{40, 10, 1000, 1000, 1000000, 1100, true});
+    assert(!s5.poll(12, f));
+
+    // Release cwnd -> verify pacing caps burst at 6 chunks per 5 ms window on each lane.
+    s5.update_carrier(0, CarrierFeedback{40, 10, 65536, 0, 1000000, 1100, true});
+    s5.update_carrier(1, CarrierFeedback{40, 10, 65536, 0, 1000000, 1100, true});
+    unsigned emitted_t12 = 0;
+    Frame dup_chunk{};
+    while (s5.poll(12, f)) {
+        if (f.data[0] == static_cast<uint8_t>(FrameType::BulkProbe)) {
+            ++emitted_t12;
+            if (f.path == 0 && dup_chunk.size == 0) dup_chunk = f;
+            c5.receive(f.data, f.size, f.path, 12, ev);
+        }
+    }
+    assert(emitted_t12 == 12);  // 6 on lane 0 + 6 on lane 1, paced!
+    assert(dup_chunk.size > 0);
+    // Duplicate chunk must not double-count probe_rx.
+    assert(!c5.receive(dup_chunk.data, dup_chunk.size, 0, 13, ev));
+    assert(!c5.receive(dup_chunk.data, dup_chunk.size, 0, 14, ev));
+    // Finish both concurrent probes cleanly.
+    for (uint64_t t = 20; t <= 100; t += 5) {
+        while (s5.poll(t, f)) {
+            if (c5.receive(f.data, f.size, f.path, t, ev)) {
+                if (ev.kind == DeliveredEvent::Kind::BulkProbeDone) {
+                    assert(ev.offset == bulk_probe_min);
+                }
+            }
+        }
+        while (c5.poll(t, f)) {
+            s5.receive(f.data, f.size, f.path, t, ev);
+        }
+    }
+    assert(c5.lane_stats(0).bulk_32k_ok);
+    assert(c5.lane_stats(1).bulk_32k_ok);
+}
+
 int main() {
     static_assert(sizeof(Session) <= 4096, "Session must stay stack-safe on 1MB Windows stacks");
     test_crypto_vectors();
@@ -392,6 +545,7 @@ int main() {
     test_sticky_auth_bulk_and_16k_migration();
     test_carrier_backpressure_and_burst_guard();
     test_udp_and_l3_fragmentation();
+    test_review_defects_1_to_6();
     std::printf("l3ap/2 core OK (sizeof(Session)=%zu)\n", sizeof(Session));
     return 0;
 }

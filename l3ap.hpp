@@ -144,12 +144,17 @@ class Session {
         bool bulk_32k_ok{};
         bool probe_active{};
         bool connected{true};
-        bool awaiting_bulk{};
+        bool probe_tx_active{};
         uint32_t epoch{};
         uint32_t probe_id{};
         uint32_t probe_expected{};
         uint32_t probe_rx{};
-        uint32_t stream_rx_since_open{};
+        uint64_t probe_rx_mask{};
+        uint32_t probe_tx_id{};
+        uint32_t probe_tx_offset{};
+        uint32_t probe_tx_total{};
+        uint64_t probe_tx_next_ms{};
+        unsigned probe_tx_burst{};
         uint32_t timeout_rounds{};
         uint32_t stall_16k_count{};
         uint64_t last_timeout_round_ms{};
@@ -203,6 +208,10 @@ class Session {
         bool replay_pending{};
         uint64_t replay_cursor{};
         uint8_t tx_fin_pending{};
+        bool tx_fin_sent{};
+        bool rx_fin_seen{};
+        uint32_t rx_bytes_since_open{};
+        uint64_t last_resume_ms{};
     };
 
     std::array<uint8_t, psk_len> psk_{};
@@ -230,13 +239,6 @@ class Session {
     unsigned tx_head_{};
     unsigned tx_count_{};
 
-    // Pending bulk probe send state (emits slowly via poll so it never blocks control ARQ).
-    bool probe_tx_active_{};
-    unsigned probe_tx_lane_{};
-    uint32_t probe_tx_id_{};
-    uint32_t probe_tx_offset_{};
-    uint32_t probe_tx_total_{};
-
     uint64_t ctrl_losses_{};
     uint64_t rejected_unbound_{};
     uint64_t frag_drops_{};
@@ -262,6 +264,7 @@ class Session {
     void store_stream_replay(StreamState& st, const uint8_t* data, size_t len);
     void schedule_stream_replay();
     void emit_replay_chunk(uint64_t now, Frame& out, bool& emitted);
+    void maybe_release_stream(StreamState& st);
 
 public:
     Session();
