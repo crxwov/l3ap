@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace l3ap {
 
@@ -196,7 +197,7 @@ class Session {
         uint64_t tx_next{};
         uint64_t tx_acked{};
         uint64_t rx_next{};
-        uint8_t replay[stream_replay_cap]{};
+        std::vector<uint8_t> replay;
         uint64_t replay_base{};
         size_t replay_len{};
         bool replay_pending{};
@@ -212,7 +213,7 @@ class Session {
     unsigned active_lane_{};
     ShapingMode shaping_{ShapingMode::Off};
 
-    CtrlSlot ctrl_slots_[window]{};
+    std::vector<CtrlSlot> ctrl_slots_;
     uint64_t ctrl_next_{};
     uint64_t ctrl_base_{};
     uint64_t ctrl_high_{};
@@ -221,11 +222,11 @@ class Session {
     unsigned ack_dirty_{};
     unsigned ack_reply_path_{};
 
-    FragSlot frags_[max_frags]{};
+    std::vector<FragSlot> frags_;
     uint32_t next_msg_id_{1};
 
     StreamState streams_[max_streams]{};
-    std::array<Frame, 32> tx_queue_{};
+    std::vector<Frame> tx_queue_;
     unsigned tx_head_{};
     unsigned tx_count_{};
 

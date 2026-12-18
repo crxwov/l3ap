@@ -122,7 +122,7 @@ void Session::Lane::sample_rtt(uint64_t ms) {
     srtt_ms = (7 * srtt_ms + ms + 4) / 8;
 }
 
-Session::Session() {
+Session::Session() : ctrl_slots_(window), tx_queue_(32) {
     lanes_[0].kind = LaneKind::H3Udp;
     lanes_[1].kind = LaneKind::H2Tcp;
     lanes_[2].kind = LaneKind::H3Udp;
@@ -313,25 +313,24 @@ int Session::find_stream(uint32_t id, bool create) {
 void Session::store_stream_replay(StreamState& st, const uint8_t* data, size_t len) {
     if (!len) return;
     if (len >= stream_replay_cap) {
-        std::memcpy(st.replay, data + (len - stream_replay_cap), stream_replay_cap);
+        st.replay.assign(data + (len - stream_replay_cap), data + len);
         st.replay_base = st.tx_next - stream_replay_cap;
-        st.replay_len = stream_replay_cap;
+        st.replay_len = st.replay.size();
         return;
     }
     uint64_t end = st.tx_next;
     uint64_t start = end - len;
-    if (start > st.replay_base + st.replay_len) {
+    if (start > st.replay_base + st.replay.size()) {
         st.replay_base = start;
-        st.replay_len = 0;
+        st.replay.clear();
     }
-    while (st.replay_len + len > stream_replay_cap) {
-        size_t drop = (st.replay_len + len) - stream_replay_cap;
-        std::memmove(st.replay, st.replay + drop, st.replay_len - drop);
+    if (st.replay.size() + len > stream_replay_cap) {
+        size_t drop = (st.replay.size() + len) - stream_replay_cap;
+        st.replay.erase(st.replay.begin(), st.replay.begin() + ptrdiff_t(drop));
         st.replay_base += drop;
-        st.replay_len -= drop;
     }
-    std::memcpy(st.replay + st.replay_len, data, len);
-    st.replay_len += len;
+    st.replay.insert(st.replay.end(), data, data + len);
+    st.replay_len = st.replay.size();
 }
 
 void Session::schedule_stream_replay() {
@@ -608,6 +607,7 @@ void Session::expire_frags(uint64_t now) {
 void Session::handle_frag(const uint8_t* data, size_t len, unsigned path, uint64_t now,
                           DeliveredEvent& ev) {
     if (len < 9) return;
+    if (frags_.empty()) frags_.resize(max_frags);
     uint32_t msg_id = read_be32(data + 1);
     uint8_t idx = data[5];
     uint8_t cnt = data[6];
@@ -1004,6 +1004,10 @@ void Session::emit_replay_chunk(uint64_t now, Frame& out, bool& emitted) {
         }
         size_t take = size_t(std::min<uint64_t>(avail, max_chunk));
         size_t buf_off = size_t(st.replay_cursor - st.replay_base);
+        if (buf_off + take > st.replay.size()) {
+            st.replay_pending = false;
+            continue;
+        }
         uint8_t flags = 0;
         if (avail == take && st.tx_fin_pending) {
             flags = static_cast<uint8_t>(StreamFlag::Fin);
@@ -1016,7 +1020,7 @@ void Session::emit_replay_chunk(uint64_t now, Frame& out, bool& emitted) {
         write_be64(out.data + 5, st.replay_cursor);
         out.data[13] = flags;
         write_be16(out.data + 14, uint16_t(take));
-        if (take) std::memcpy(out.data + 16, st.replay + buf_off, take);
+        if (take) std::memcpy(out.data + 16, st.replay.data() + buf_off, take);
         out.size = unsigned(16 + take);
         apply_padding(out, 0);
         st.replay_cursor += take;

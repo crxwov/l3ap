@@ -385,12 +385,13 @@ void test_udp_and_l3_fragmentation() {
 }  // namespace
 
 int main() {
+    static_assert(sizeof(Session) <= 4096, "Session must stay stack-safe on 1MB Windows stacks");
     test_crypto_vectors();
     test_decoy_gate();
     test_mss_clamp();
     test_sticky_auth_bulk_and_16k_migration();
     test_carrier_backpressure_and_burst_guard();
     test_udp_and_l3_fragmentation();
-    std::puts("l3ap/2 core OK");
+    std::printf("l3ap/2 core OK (sizeof(Session)=%zu)\n", sizeof(Session));
     return 0;
 }
