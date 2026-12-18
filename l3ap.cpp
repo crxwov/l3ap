@@ -351,6 +351,7 @@ bool Session::open_stream(uint32_t stream_id, uint64_t now, Frame& out) {
         if (!choose_reserve_lane(active_lane_, now, alt)) return false;
         active_lane_ = alt;
     }
+    if (find_stream(stream_id, false) < 0 && is_tombstoned(stream_id, now)) return false;
     int idx = find_stream(stream_id, true);
     if (idx < 0) return false;
     out = {};
@@ -379,6 +380,7 @@ bool Session::send_stream(uint32_t stream_id, const uint8_t* data, size_t len, u
     unsigned lane = active_lane_;
     unsigned frame_len = unsigned(16 + len);
     if (!can_send_bytes(lane, frame_len)) return false;
+    if (find_stream(stream_id, false) < 0 && is_tombstoned(stream_id, now)) return false;
     int idx = find_stream(stream_id, true);
     if (idx < 0) return false;
     auto& st = streams_[idx];
@@ -396,12 +398,16 @@ bool Session::send_stream(uint32_t stream_id, const uint8_t* data, size_t len, u
     out.size = frame_len;
     apply_padding(out, 0);
     st.tx_next += len;
+    st.last_tx_ms = now;
     if (len) store_stream_replay(st, data, len);
     if (flags & static_cast<uint8_t>(StreamFlag::Fin)) {
         st.tx_fin_pending = 1;
         st.tx_fin_sent = true;
     }
-    if (flags & static_cast<uint8_t>(StreamFlag::Reset)) st = {};
+    if (flags & static_cast<uint8_t>(StreamFlag::Reset)) {
+        record_tombstone(st.id, now);
+        st = {};
+    }
     lanes_[lane].bytes_tx += out.size;
     lanes_[lane].last_tx_ms = now;
     data_bytes_tx_ += len;
@@ -412,12 +418,22 @@ bool Session::send_stream(uint32_t stream_id, const uint8_t* data, size_t len, u
 bool Session::send_stream_resume(uint32_t stream_id, uint64_t now, Frame& out) {
     int idx = find_stream(stream_id, false);
     if (idx < 0) return false;
-    uint8_t msg[17]{};
+    auto& st = streams_[idx];
+    uint8_t msg[18]{};
     msg[0] = static_cast<uint8_t>(CtrlType::StreamResume);
     write_be32(msg + 1, stream_id);
-    write_be64(msg + 5, streams_[idx].rx_next);
+    write_be64(msg + 5, st.rx_next);
     write_be32(msg + 13, lanes_[active_lane_].epoch);
-    return queue_control(msg, sizeof(msg), now, true, &out);
+    msg[17] = st.rx_fin_seen ? 1u : 0u;
+    bool ok = queue_control(msg, sizeof(msg), now, true, &out);
+    if (ok) {
+        st.rx_acked_sent = st.rx_next;
+        st.rx_fin_acked_sent = st.rx_fin_seen;
+        st.rx_ack_dirty = false;
+        st.rx_ack_due_ms = 0;
+        maybe_release_stream(st, now);
+    }
+    return ok;
 }
 
 bool Session::send_udp(uint32_t flow_id, const uint8_t* data, size_t len, uint64_t now, Frame& out) {
@@ -570,13 +586,30 @@ void Session::record_timeout_round(unsigned lane, uint64_t now) {
     }
 }
 
-void Session::maybe_release_stream(StreamState& st) {
-    if (!st.active) return;
+bool Session::is_tombstoned(uint32_t id, uint64_t now) const {
+    for (const auto& t : tombstones_) {
+        if (t.used && t.id == id && now < t.expires_ms) return true;
+    }
+    return false;
+}
+
+void Session::record_tombstone(uint32_t id, uint64_t now) {
+    if (tombstones_.empty()) tombstones_.resize(tombstone_cap);
+    auto& slot = tombstones_[tombstone_cursor_ % tombstone_cap];
+    tombstone_cursor_ = (tombstone_cursor_ + 1) % tombstone_cap;
+    slot.id = id;
+    slot.expires_ms = now + tombstone_ttl_ms;
+    slot.used = true;
+}
+
+void Session::maybe_release_stream(StreamState& st, uint64_t now) {
+    if (!st.active || st.rx_ack_dirty) return;
     bool tx_done = st.tx_fin_sent && !st.tx_fin_pending && st.tx_acked == st.tx_next;
     bool rx_done = st.rx_fin_seen;
     bool uni_tx_done = tx_done && !st.remote_open && st.rx_next == 0;
     // Never release on rx_fin_seen alone: peer may half-close while waiting for our response + FIN.
     if ((tx_done && rx_done) || uni_tx_done) {
+        record_tombstone(st.id, now);
         st = {};
     }
 }
@@ -745,7 +778,7 @@ void Session::handle_control(const uint8_t* payload, size_t len, unsigned path, 
             uint8_t lane = payload[1];
             uint32_t pid = read_be32(payload + 2);
             uint32_t total = read_be32(payload + 6);
-            if (lane < max_lanes && lanes_[lane].bound && total >= 1 && total <= 262144) {
+            if (lane < max_lanes && lanes_[lane].bound && total >= 1 && total <= max_probe_bytes) {
                 auto& pl = lanes_[lane];
                 pl.probe_tx_active = true;
                 pl.probe_tx_id = pid;
@@ -772,14 +805,17 @@ void Session::handle_control(const uint8_t* payload, size_t len, unsigned path, 
             break;
         }
         case CtrlType::StreamResume: {
-            if (len != 17) { ev.kind = DeliveredEvent::Kind::None; return; }
+            if (len != 18) { ev.kind = DeliveredEvent::Kind::None; return; }
             uint32_t sid = read_be32(payload + 1);
             uint64_t acked = read_be64(payload + 5);
+            bool fin_acked = (payload[17] & 1u) != 0;
             int idx = find_stream(sid, false);
             if (idx >= 0) {
                 auto& st = streams_[idx];
+                bool progress = false;
                 if (acked > st.tx_acked && acked <= st.tx_next) {
                     st.tx_acked = acked;
+                    progress = true;
                     if (acked > st.replay_base) {
                         size_t trim = size_t(std::min<uint64_t>(acked - st.replay_base, st.replay.size()));
                         if (trim) st.replay.erase(st.replay.begin(), st.replay.begin() + ptrdiff_t(trim));
@@ -787,15 +823,17 @@ void Session::handle_control(const uint8_t* payload, size_t len, unsigned path, 
                         st.replay_len = st.replay.size();
                     }
                 }
-                if (st.tx_acked == st.tx_next) {
+                if (st.tx_acked == st.tx_next && (!st.tx_fin_sent || fin_acked)) {
+                    if (st.tx_fin_pending) progress = true;
                     st.tx_fin_pending = 0;
                     st.replay_pending = false;
                 } else {
-                    // Kick replay on the active lane without requiring a migration first.
+                    // shortcut: Go-back-N stream replay; native h3/h2 STREAM handles bulk recovery in production.
                     st.replay_pending = true;
                     st.replay_cursor = std::max(st.tx_acked, st.replay_base);
                 }
-                maybe_release_stream(st);
+                if (progress) st.tail_wait_ms = 0;
+                maybe_release_stream(st, now);
             }
             break;
         }
@@ -924,6 +962,7 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
             uint8_t flags = data[13];
             uint16_t plen = read_be16(data + 14);
             if (plen > max_chunk || 16 + plen > len) return false;
+            if (find_stream(sid, false) < 0 && is_tombstoned(sid, now)) return false;
             int idx = find_stream(sid, true);
             if (idx < 0) return false;
             auto& st = streams_[idx];
@@ -932,6 +971,7 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
                 st.rx_bytes_since_open = 0;
             }
             if (flags & static_cast<uint8_t>(StreamFlag::Reset)) {
+                record_tombstone(st.id, now);
                 st = {};
                 ev.kind = DeliveredEvent::Kind::StreamData;
                 ev.id = sid;
@@ -940,10 +980,20 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
                 ev.path = lane;
                 return true;
             }
+            auto mark_rx_ack = [&](bool immediate) {
+                st.rx_ack_dirty = true;
+                if (immediate || (st.rx_fin_seen && !st.rx_fin_acked_sent) ||
+                    (st.rx_next - st.rx_acked_sent >= 16384)) {
+                    st.rx_ack_due_ms = now;
+                } else if (!st.rx_ack_due_ms) {
+                    st.rx_ack_due_ms = now + 20;
+                }
+            };
             // Deduplicate overlapping bytes from seamless migration replays.
             if (off < st.rx_next) {
                 uint64_t overlap = st.rx_next - off;
                 if (overlap >= plen && !(flags & static_cast<uint8_t>(StreamFlag::Fin))) return false;
+                bool new_fin = (flags & static_cast<uint8_t>(StreamFlag::Fin)) && !st.rx_fin_seen;
                 if (flags & static_cast<uint8_t>(StreamFlag::Fin)) st.rx_fin_seen = true;
                 if (overlap >= plen) {
                     ev.kind = DeliveredEvent::Kind::StreamData;
@@ -951,7 +1001,7 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
                     ev.offset = st.rx_next;
                     ev.flags = flags;
                     ev.path = lane;
-                    maybe_release_stream(st);
+                    if (new_fin || !st.rx_fin_acked_sent) mark_rx_ack(true);
                     return true;
                 }
                 size_t keep = size_t(plen - overlap);
@@ -964,25 +1014,32 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
                 ev.flags = flags;
                 ev.path = lane;
                 ev.size = unsigned(keep);
-                maybe_release_stream(st);
+                mark_rx_ack(new_fin);
                 return true;
             }
             if (off > st.rx_next) {
                 // Gap detected: request replay from st.rx_next (rate-limited to 1 per 50 ms per stream).
                 if (now >= st.last_resume_ms + 50 || st.last_resume_ms == 0) {
                     st.last_resume_ms = now ? now : 1;
-                    uint8_t msg[17]{};
+                    uint8_t msg[18]{};
                     msg[0] = static_cast<uint8_t>(CtrlType::StreamResume);
                     write_be32(msg + 1, sid);
                     write_be64(msg + 5, st.rx_next);
                     write_be32(msg + 13, lanes_[lane].epoch);
-                    queue_control(msg, sizeof(msg), now, false);
+                    msg[17] = st.rx_fin_seen ? 1u : 0u;
+                    if (queue_control(msg, sizeof(msg), now, false)) {
+                        st.rx_acked_sent = st.rx_next;
+                        st.rx_fin_acked_sent = st.rx_fin_seen;
+                        st.rx_ack_dirty = false;
+                        st.rx_ack_due_ms = 0;
+                    }
                 }
                 return false;
             }
             if (plen) std::memcpy(ev.data, data + 16, plen);
             st.rx_next += plen;
             st.rx_bytes_since_open += plen;
+            bool new_fin = (flags & static_cast<uint8_t>(StreamFlag::Fin)) && !st.rx_fin_seen;
             if (flags & static_cast<uint8_t>(StreamFlag::Fin)) st.rx_fin_seen = true;
             ev.kind = DeliveredEvent::Kind::StreamData;
             ev.id = sid;
@@ -990,7 +1047,7 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
             ev.flags = flags;
             ev.path = lane;
             ev.size = plen;
-            maybe_release_stream(st);
+            if (plen || new_fin) mark_rx_ack(new_fin);
             return true;
         }
         case FrameType::UdpDatagram: {
@@ -1054,6 +1111,7 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
 
 void Session::emit_replay_chunk(uint64_t now, Frame& out, bool& emitted) {
     emitted = false;
+    if (now < replay_tx_next_ms_) return;
     for (auto& st : streams_) {
         if (!st.active || !st.replay_pending) continue;
         if (st.replay_cursor < st.replay_base) st.replay_cursor = st.replay_base;
@@ -1069,11 +1127,8 @@ void Session::emit_replay_chunk(uint64_t now, Frame& out, bool& emitted) {
             st.replay_pending = false;
             continue;
         }
-        uint8_t flags = 0;
-        if (avail == take && st.tx_fin_pending) {
-            flags = static_cast<uint8_t>(StreamFlag::Fin);
-            st.tx_fin_pending = 0;
-        }
+        // Keep tx_fin_pending set until StreamResume confirms fin_acked.
+        uint8_t flags = (avail == take && st.tx_fin_pending) ? static_cast<uint8_t>(StreamFlag::Fin) : 0;
         out = {};
         out.path = active_lane_;
         out.data[0] = static_cast<uint8_t>(FrameType::StreamData);
@@ -1085,7 +1140,14 @@ void Session::emit_replay_chunk(uint64_t now, Frame& out, bool& emitted) {
         out.size = unsigned(16 + take);
         apply_padding(out, 0);
         st.replay_cursor += take;
-        if (st.replay_cursor >= st.tx_next && !st.tx_fin_pending) st.replay_pending = false;
+        if (st.replay_cursor >= st.tx_next) {
+            st.replay_pending = false;
+            st.last_tx_ms = now;
+        }
+        if (++replay_tx_burst_ >= 6) {
+            replay_tx_burst_ = 0;
+            replay_tx_next_ms_ = now + 5;
+        }
         lanes_[active_lane_].bytes_tx += out.size;
         lanes_[active_lane_].last_tx_ms = now;
         wire_bytes_tx_ += out.size;
@@ -1115,6 +1177,25 @@ bool Session::poll(uint64_t now, Frame& out) {
         return true;
     }
 
+    // Auto cumulative StreamResume ACKs (16 KB threshold, 20 ms timer, or immediate FIN).
+    for (auto& st : streams_) {
+        if (!st.active || !st.rx_ack_dirty || now < st.rx_ack_due_ms) continue;
+        uint8_t msg[18]{};
+        msg[0] = static_cast<uint8_t>(CtrlType::StreamResume);
+        write_be32(msg + 1, st.id);
+        write_be64(msg + 5, st.rx_next);
+        write_be32(msg + 13, lanes_[active_lane_].epoch);
+        msg[17] = st.rx_fin_seen ? 1u : 0u;
+        if (queue_control(msg, sizeof(msg), now, false, &out)) {
+            st.rx_acked_sent = st.rx_next;
+            st.rx_fin_acked_sent = st.rx_fin_seen;
+            st.rx_ack_dirty = false;
+            st.rx_ack_due_ms = 0;
+            maybe_release_stream(st, now);
+            return true;
+        }
+    }
+
     // Control retries take priority over stream replays and bulk probes.
     for (auto i = ctrl_base_; i < ctrl_next_; ++i) {
         auto& slot = ctrl_slots_[i % window];
@@ -1142,6 +1223,18 @@ bool Session::poll(uint64_t now, Frame& out) {
         lanes_[retry_lane].bytes_tx += out.size;
         wire_bytes_tx_ += out.size;
         return true;
+    }
+
+    // Tail-loss & lost-FIN recovery timer: arm replay when unacked data or FIN sits idle past RTO.
+    for (auto& st : streams_) {
+        if (!st.active || st.replay_pending) continue;
+        if (st.tx_next <= st.tx_acked && !st.tx_fin_pending) continue;
+        uint64_t wait = st.tail_wait_ms ? st.tail_wait_ms : lanes_[active_lane_].rto();
+        if (now >= st.last_tx_ms && now - st.last_tx_ms >= wait) {
+            st.replay_pending = true;
+            st.replay_cursor = std::max(st.tx_acked, st.replay_base);
+            st.tail_wait_ms = std::min<uint64_t>(wait * 2, 2000);
+        }
     }
 
     bool replayed = false;

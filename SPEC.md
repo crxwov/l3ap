@@ -49,7 +49,7 @@
 | `StreamData` | `0x05` | `[sid:4][off:8][flags:1][len:2][data][pad]` | Split-L4 стримы с буфером докачки 64 КБ |
 | `UdpDatagram` | `0x06` | `[flow_id:4][len:2][data][pad]` | UDP без двойного ARQ |
 | `Chaff` | `0x07` | `[len:2][zeros]` | служебное заполнение (выключено по умолчанию) |
-| `BulkProbe` | `0x08` | `[lane:1][pid:4][off:4][total:4][len:2][data]` | проверка тела `> 32 КБ` мимо ARQ-окна |
+| `BulkProbe` | `0x08` | `[lane:1][pid:4][off:4][total:4][len:2][data]` | проверка тела `> 32 КБ` (до `64 * 1100` Б) мимо ARQ-окна |
 
 ## что ещё не доказано
 

@@ -290,6 +290,7 @@ void test_sticky_auth_bulk_and_16k_migration() {
             if (client.receive(pf.data, pf.size, pf.path, t, ev)) ev_c.push_back(ev);
         }
         while (client.poll(t, pf)) {
+            if (pf.path == 0 && pf.data[0] == static_cast<uint8_t>(FrameType::StreamData)) continue;
             if (server.receive(pf.data, pf.size, pf.path, t, ev)) ev_s.push_back(ev);
         }
     }
@@ -325,16 +326,21 @@ void test_carrier_backpressure_and_burst_guard() {
     assert(c.send_stream(7, payload128, sizeof(payload128), 0, 10, f));
 
     // Burst of 3 control timeouts in the SAME tick counts as ONE timeout round, NOT 3!
-    assert(c.start_path_bind(0, 2, 100, f));
-    assert(c.start_path_bind(0, 3, 100, f));
-    assert(c.start_path_bind(0, 4, 100, f));
+    Session cb;
+    cb.init_auth(psk, sid);
+    assert(cb.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(cb.register_lane(1, LaneKind::H2Tcp, 1, 0));
+    cb.update_carrier(0, CarrierFeedback{40, 10, 16384, 0, 1000000, 1100, true});
+    assert(cb.start_path_bind(0, 2, 100, f));
+    assert(cb.start_path_bind(0, 3, 100, f));
+    assert(cb.start_path_bind(0, 4, 100, f));
     // carrier srtt=40, rttvar=10 -> rto = 84ms
-    assert(!c.poll(183, f));
-    assert(c.poll(184, f));
-    assert(c.poll(184, f));
-    assert(c.poll(184, f));
-    assert(c.lane_stats(0).timeout_rounds == 1);
-    assert(c.active_lane() == 0);  // NOT kicked offline by a single burst!
+    assert(!cb.poll(183, f));
+    assert(cb.poll(184, f));
+    assert(cb.poll(184, f));
+    assert(cb.poll(184, f));
+    assert(cb.lane_stats(0).timeout_rounds == 1);
+    assert(cb.active_lane() == 0);  // NOT kicked offline by a single burst!
 }
 
 void test_udp_and_l3_fragmentation() {
@@ -463,7 +469,7 @@ void test_review_defects_1_to_6() {
         s3b.receive(rf_c.data, rf_c.size, 0, st_id, ev);
     }
 
-    // Defect 4: Idle keep-alive stream after 16 KB response MUST NOT trigger Stalled16K.
+    // Defect 4: Realistic keep-alive (client sent 200 B request, server auto-ACKed it, sent 16 KB response, then 5 s idle) MUST NOT trigger Stalled16K.
     Session c4, s4;
     c4.init_auth(psk, sid, false);
     s4.init_auth(psk, sid, true);
@@ -471,14 +477,21 @@ void test_review_defects_1_to_6() {
     assert(c4.register_lane(1, LaneKind::H2Tcp, 1, 0));
     assert(s4.register_lane(0, LaneKind::H3Udp, 1, 0));
     assert(s4.register_lane(1, LaneKind::H2Tcp, 1, 0));
-    assert(c4.open_stream(5, 10, f));
+    std::vector<uint8_t> req(200, 0x51);
+    assert(c4.send_stream(5, req.data(), req.size(), static_cast<uint8_t>(StreamFlag::Open), 10, f));
     assert(s4.receive(f.data, f.size, 0, 11, ev));
-    // Receive 16 KB on client stream 5 with tx_next == tx_acked (idle keep-alive).
+    // Server auto-ACKs request via poll() at t=35 (20 ms timer), client clears tx_next > tx_acked.
+    ev_s.clear(); ev_c.clear();
+    pump_pair(c4, s4, 35, ev_s, ev_c);
+    assert(c4.stream_tx_acked(5) == 200);
     for (int i = 0; i < 16; ++i) {
         std::vector<uint8_t> chunk(1000, uint8_t(i));
-        assert(s4.send_stream(5, chunk.data(), chunk.size(), 0, 20 + i, f));
-        assert(c4.receive(f.data, f.size, 0, 25 + i, ev));
+        assert(s4.send_stream(5, chunk.data(), chunk.size(), 0, 40 + i, f));
+        assert(c4.receive(f.data, f.size, 0, 45 + i, ev));
     }
+    // Drain client's auto-ACK for the 16 KB response + server's 4 ms Control ACK, then wait 5000 ms idle.
+    pump_pair(c4, s4, 80, ev_s, ev_c);
+    pump_pair(c4, s4, 90, ev_s, ev_c);
     assert(!c4.poll(5000, f));
     assert(c4.lane_stats(0).stall_16k_count == 0);
     assert(c4.active_lane() == 0);
@@ -537,6 +550,122 @@ void test_review_defects_1_to_6() {
     assert(c5.lane_stats(1).bulk_32k_ok);
 }
 
+void test_review_items_a_to_d() {
+    uint8_t psk[psk_len]{};
+    uint8_t sid[session_id_len]{};
+    for (unsigned i = 0; i < psk_len; ++i) psk[i] = uint8_t(0x71 + i);
+    for (unsigned i = 0; i < session_id_len; ++i) sid[i] = uint8_t(0xd0 + i);
+    Frame f{};
+    DeliveredEvent ev{};
+
+    // A: Clean 100 KB upload (> 64 KB replay cap) with ZERO manual send_stream_resume.
+    Session ca, sa;
+    ca.init_auth(psk, sid, false);
+    sa.init_auth(psk, sid, true);
+    assert(ca.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(sa.register_lane(0, LaneKind::H3Udp, 1, 0));
+    std::vector<uint8_t> sent_a, recv_a;
+    std::vector<DeliveredEvent> ev_s, ev_c;
+    for (int i = 0; i < 100; ++i) {
+        std::vector<uint8_t> chunk(1000, uint8_t(i % 251));
+        sent_a.insert(sent_a.end(), chunk.begin(), chunk.end());
+        assert(ca.send_stream(1, chunk.data(), chunk.size(), 0, uint64_t(10 + i), f));
+        if (sa.receive(f.data, f.size, 0, uint64_t(10 + i), ev) &&
+            ev.kind == DeliveredEvent::Kind::StreamData) {
+            recv_a.insert(recv_a.end(), ev.data, ev.data + ev.size);
+        }
+        // Pump auto-ACKs (16 KB threshold) periodically with NO manual send_stream_resume calls.
+        pump_pair(ca, sa, uint64_t(10 + i), ev_s, ev_c);
+    }
+    assert(recv_a == sent_a);
+    pump_pair(ca, sa, 140, ev_s, ev_c);  // flush final 20 ms auto-ACK
+    assert(ca.stream_tx_acked(1) == 100000);
+
+    // B1: Tail loss (drop final chunk #3, no later frames) recovers via tail-loss timer.
+    Session cb, sb;
+    cb.init_auth(psk, sid, false);
+    sb.init_auth(psk, sid, true);
+    assert(cb.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(sb.register_lane(0, LaneKind::H3Udp, 1, 0));
+    std::vector<uint8_t> sent_b, recv_b;
+    for (int i = 0; i < 4; ++i) {
+        std::vector<uint8_t> chunk(500, uint8_t(0x20 + i));
+        sent_b.insert(sent_b.end(), chunk.begin(), chunk.end());
+        assert(cb.send_stream(2, chunk.data(), chunk.size(), 0, 10, f));
+        if (i < 3) {
+            assert(sb.receive(f.data, f.size, 0, 11, ev));
+            recv_b.insert(recv_b.end(), ev.data, ev.data + ev.size);
+        }
+        // Chunk #3 (the tail) is silently dropped.
+    }
+    ev_s.clear(); ev_c.clear();
+    for (uint64_t t = 40; t <= 400; t += 20) pump_pair(cb, sb, t, ev_s, ev_c);
+    for (const auto& e : ev_s) {
+        if (e.kind == DeliveredEvent::Kind::StreamData && e.id == 2) {
+            recv_b.insert(recv_b.end(), e.data, e.data + e.size);
+        }
+    }
+    assert(recv_b == sent_b);
+
+    // B2: FIN-only loss (data delivered & ACKed with fin_acked=0, 0-byte FIN dropped) replays FIN.
+    Session cf, sf;
+    cf.init_auth(psk, sid, false);
+    sf.init_auth(psk, sid, true);
+    assert(cf.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(sf.register_lane(0, LaneKind::H3Udp, 1, 0));
+    uint8_t body[100]{0x42};
+    assert(cf.send_stream(3, body, sizeof(body), 0, 10, f));
+    assert(sf.receive(f.data, f.size, 0, 11, ev));
+    // Drop the 0-byte FIN-only frame.
+    Frame fin_drop{};
+    assert(cf.send_stream(3, nullptr, 0, static_cast<uint8_t>(StreamFlag::Fin), 12, fin_drop));
+    // First auto-ACK arrives with fin_acked=0 -> immediately triggers 0-byte FIN replay -> fin_acked=1 -> both sides close & tombstone!
+    bool saw_fin = false;
+    ev_s.clear(); ev_c.clear();
+    pump_pair(cf, sf, 40, ev_s, ev_c);
+    for (const auto& e : ev_s) {
+        if (e.kind == DeliveredEvent::Kind::StreamData && e.id == 3 &&
+            (e.flags & static_cast<uint8_t>(StreamFlag::Fin))) {
+            saw_fin = true;
+        }
+    }
+    assert(saw_fin);
+    // C: Stream resurrection guard — late duplicate off=0 for closed sid=3 MUST be rejected.
+    Frame dup0{};
+    dup0.data[0] = static_cast<uint8_t>(FrameType::StreamData);
+    dup0.data[4] = 3;  // sid=3
+    dup0.data[15] = 10;
+    dup0.size = 26;
+    assert(!sf.receive(dup0.data, dup0.size, 0, 420, ev));
+    assert(!cf.receive(dup0.data, dup0.size, 0, 420, ev));
+
+    // D: Replay pacing caps bursts to 6 chunks per 5 ms even when cwnd_bytes == 0.
+    Session cd, sd;
+    cd.init_auth(psk, sid, false);
+    sd.init_auth(psk, sid, true);
+    assert(cd.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(sd.register_lane(0, LaneKind::H3Udp, 1, 0));
+    for (int i = 0; i < 12; ++i) {
+        std::vector<uint8_t> chunk(1100, uint8_t(i));
+        assert(cd.send_stream(7, chunk.data(), chunk.size(), 0, 10, f));
+    }
+    // Trigger tail-loss replay at t=300 with cwnd_bytes==0 -> at most 6 chunks emitted in one tick.
+    unsigned replayed = 0;
+    while (cd.poll(300, f)) {
+        if (f.data[0] == static_cast<uint8_t>(FrameType::StreamData)) ++replayed;
+    }
+    assert(replayed == 6);
+    replayed = 0;
+    while (cd.poll(302, f)) {
+        if (f.data[0] == static_cast<uint8_t>(FrameType::StreamData)) ++replayed;
+    }
+    assert(replayed == 0);
+    while (cd.poll(305, f)) {
+        if (f.data[0] == static_cast<uint8_t>(FrameType::StreamData)) ++replayed;
+    }
+    assert(replayed == 6);
+}
+
 int main() {
     static_assert(sizeof(Session) <= 4096, "Session must stay stack-safe on 1MB Windows stacks");
     test_crypto_vectors();
@@ -546,6 +675,7 @@ int main() {
     test_carrier_backpressure_and_burst_guard();
     test_udp_and_l3_fragmentation();
     test_review_defects_1_to_6();
+    test_review_items_a_to_d();
     std::printf("l3ap/2 core OK (sizeof(Session)=%zu)\n", sizeof(Session));
     return 0;
 }

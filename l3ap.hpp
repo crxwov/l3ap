@@ -15,6 +15,9 @@ constexpr unsigned max_ip_packet = 1500;
 constexpr unsigned max_lanes = 4;  // 0: primary h3, 1: warm h2, 2: backup h3, 3: backup h2
 constexpr unsigned max_streams = 16;
 constexpr size_t stream_replay_cap = 65536;
+constexpr size_t tombstone_cap = 64;
+constexpr uint64_t tombstone_ttl_ms = 10000;
+constexpr uint32_t max_probe_bytes = 64 * max_chunk;
 constexpr unsigned max_frags = 64;
 constexpr uint64_t frag_timeout_ms = 250;
 constexpr uint32_t stall_low_bytes = 12288;   // 12 KB
@@ -212,6 +215,18 @@ class Session {
         bool rx_fin_seen{};
         uint32_t rx_bytes_since_open{};
         uint64_t last_resume_ms{};
+        uint64_t rx_acked_sent{};
+        bool rx_fin_acked_sent{};
+        bool rx_ack_dirty{};
+        uint64_t rx_ack_due_ms{};
+        uint64_t last_tx_ms{};
+        uint64_t tail_wait_ms{};
+    };
+
+    struct Tombstone {
+        uint32_t id{};
+        uint64_t expires_ms{};
+        bool used{};
     };
 
     std::array<uint8_t, psk_len> psk_{};
@@ -235,6 +250,10 @@ class Session {
     uint32_t next_msg_id_{1};
 
     StreamState streams_[max_streams]{};
+    std::vector<Tombstone> tombstones_;
+    size_t tombstone_cursor_{};
+    uint64_t replay_tx_next_ms_{};
+    unsigned replay_tx_burst_{};
     std::vector<Frame> tx_queue_;
     unsigned tx_head_{};
     unsigned tx_count_{};
@@ -264,7 +283,9 @@ class Session {
     void store_stream_replay(StreamState& st, const uint8_t* data, size_t len);
     void schedule_stream_replay();
     void emit_replay_chunk(uint64_t now, Frame& out, bool& emitted);
-    void maybe_release_stream(StreamState& st);
+    void maybe_release_stream(StreamState& st, uint64_t now);
+    bool is_tombstoned(uint32_t id, uint64_t now) const;
+    void record_tombstone(uint32_t id, uint64_t now);
 
 public:
     Session();
