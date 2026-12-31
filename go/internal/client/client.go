@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -368,7 +369,7 @@ func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2
 		hdr[0] = server.ModeDownload
 		binary.BigEndian.PutUint64(hdr[1:9], probeBytes)
 		t0 := time.Now()
-		resp, err := c.OpenStream(pctx, lane, readerFromBytes(hdr[:]))
+		resp, err := c.openStream(pctx, lane, readerFromBytes(hdr[:]), false)
 		if err != nil {
 			return 0, err
 		}
@@ -379,9 +380,12 @@ func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2
 			if err == nil {
 				err = fmt.Errorf("short probe read: %d", n)
 			}
-			c.MarkLaneFailed(lane, n >= stallZoneMinBytes && n <= stallZoneMaxBytes)
+			if lane != LaneH3 || !errors.Is(err, ErrStalled16K) {
+				c.MarkLaneFailed(lane, n >= stallZoneMinBytes && n <= stallZoneMaxBytes)
+			}
 			return 0, err
 		}
+		c.MarkLaneOK(lane)
 		c.RecordThroughput(lane, n, dur)
 		return float64(dur.Microseconds()) / 1000.0, nil
 	}
@@ -389,6 +393,9 @@ func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2
 	h3Ms, h3Err = probe(LaneH3)
 	h2Ms, h2Err = probe(LaneH2)
 
+	if h3Err != nil && h2Err != nil {
+		return uint8(c.preferred.Load()), h3Ms, h2Ms, h3Err, h2Err
+	}
 	if h3Err != nil && h2Err == nil {
 		c.preferred.Store(uint32(LaneH2))
 		return LaneH2, h3Ms, h2Ms, h3Err, h2Err
@@ -429,6 +436,10 @@ func (c *Client) httpClientFor(lane uint8) *http.Client {
 }
 
 func (c *Client) OpenStream(ctx context.Context, lane uint8, body io.Reader) (*http.Response, error) {
+	return c.openStream(ctx, lane, body, true)
+}
+
+func (c *Client) openStream(ctx context.Context, lane uint8, body io.Reader, markOK bool) (*http.Response, error) {
 	cookie, err := c.IssueCookie(lane)
 	if err != nil {
 		return nil, err
@@ -457,7 +468,9 @@ func (c *Client) OpenStream(ctx context.Context, lane uint8, body io.Reader) (*h
 			c.MarkLaneFailed(LaneH3, true)
 		})
 	}
-	c.MarkLaneOK(lane)
+	if markOK {
+		c.MarkLaneOK(lane)
+	}
 	return resp, nil
 }
 
