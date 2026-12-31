@@ -22,6 +22,7 @@ type ResumeReader struct {
 	total        uint64
 	unknownTotal bool
 	cur          io.ReadCloser
+	pendingErr   error
 	offset       int64
 	lane      uint8
 	migrated  atomic.Bool
@@ -88,9 +89,15 @@ func (r *ResumeReader) resumeOnBackup() error {
 
 func (r *ResumeReader) Read(p []byte) (int, error) {
 	for {
-		n, err := r.cur.Read(p)
+		var n int
+		err := r.pendingErr
+		r.pendingErr = nil
+		if err == nil {
+			n, err = r.cur.Read(p)
+		}
 		if n > 0 {
 			r.offset += int64(n)
+			r.pendingErr = err
 			return n, nil
 		}
 		if err == io.EOF {
