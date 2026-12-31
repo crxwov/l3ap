@@ -1,0 +1,646 @@
+package client
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"net/http"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
+	"golang.org/x/net/http2"
+
+	"l3ap/internal/auth"
+	"l3ap/internal/frag"
+	"l3ap/internal/server"
+)
+
+const (
+	LaneH3    uint8 = 0
+	LaneH2    uint8 = 1
+	LaneSplit uint8 = 2
+)
+
+type Config struct {
+	ServerAddr  string // host:port
+	ServerName  string // SNI
+	TunnelPath  string
+	PSKHex      string
+	InsecureTLS   bool
+	LaneMode      string // "auto", "h3", "h2", "split"
+	FragEnabled   bool
+	HopPorts      []int
+	ProtectFD     func(fd int) bool
+	CascadeAddr   string
+	CascadeSNI    string
+	WhitelistAddr string
+	WhitelistSNI  string
+}
+
+type laneState struct {
+	backoffUntil time.Time
+	backoffDur   time.Duration
+	epoch        atomic.Uint32
+	stalls       atomic.Uint64
+	failures     atomic.Uint64
+	ewmaMbpsBits atomic.Uint64
+}
+
+type Client struct {
+	cfg       Config
+	keys      *auth.KeyRing
+	sessionID [auth.SessionIDLen]byte
+	fragCfg   frag.Config
+	h3Tr      *http3.Transport
+	h2Tr      *http2.Transport
+	h3Client  *http.Client
+	h2Client  *http.Client
+	mu           sync.Mutex
+	lanes        [3]laneState
+	preferred    atomic.Uint32
+	activeTier   atomic.Uint32
+	hopper       *frag.PortHopper
+	host         string
+	url          string
+	reprobeCh    chan struct{}
+	cascadeCli   *Client
+	whitelistCli *Client
+}
+
+func New(cfg Config) (*Client, error) {
+	psk, err := hex.DecodeString(cfg.PSKHex)
+	if err != nil || len(psk) != auth.PSKLen {
+		return nil, fmt.Errorf("invalid psk_hex: must be 64 hex chars")
+	}
+	keys, err := auth.NewKeyRing(psk)
+	if err != nil {
+		return nil, err
+	}
+	sid, err := auth.NewSessionID()
+	if err != nil {
+		return nil, err
+	}
+	if cfg.TunnelPath == "" {
+		cfg.TunnelPath = "/api/v1/sync"
+	}
+	if cfg.LaneMode == "" {
+		cfg.LaneMode = "auto"
+	}
+	if cfg.ServerName == "" {
+		h, _, err := net.SplitHostPort(cfg.ServerAddr)
+		if err != nil {
+			h = cfg.ServerAddr
+		}
+		cfg.ServerName = h
+	}
+
+	fcfg := frag.DefaultConfig(cfg.FragEnabled)
+
+	h3TLS := &tls.Config{
+		ServerName:         cfg.ServerName,
+		InsecureSkipVerify: cfg.InsecureTLS,
+		MinVersion:         tls.VersionTLS13,
+		NextProtos:         []string{http3.NextProtoH3},
+	}
+	qcfg := &quic.Config{
+		InitialStreamReceiveWindow:     4 << 20,
+		MaxStreamReceiveWindow:         16 << 20,
+		InitialConnectionReceiveWindow: 8 << 20,
+		MaxConnectionReceiveWindow:     32 << 20,
+		KeepAlivePeriod:                15 * time.Second,
+		MaxIdleTimeout:                 60 * time.Second,
+		EnableDatagrams:                true,
+	}
+	if cfg.FragEnabled {
+		qcfg.InitialPacketSize = frag.RandomQUICInitialSize()
+	}
+	h3Tr := &http3.Transport{
+		TLSClientConfig: h3TLS,
+		QUICConfig:      qcfg,
+	}
+	if cfg.ProtectFD != nil {
+		lc := net.ListenConfig{Control: frag.ProtectControl(cfg.ProtectFD)}
+		h3Tr.Dial = func(ctx context.Context, addr string, tlsCfg *tls.Config, quicCfg *quic.Config) (*quic.Conn, error) {
+			pc, err := lc.ListenPacket(ctx, "udp", ":0")
+			if err != nil {
+				return nil, err
+			}
+			raddr, err := net.ResolveUDPAddr("udp", addr)
+			if err != nil {
+				_ = pc.Close()
+				return nil, err
+			}
+			return quic.Dial(ctx, pc, raddr, tlsCfg, quicCfg)
+		}
+	}
+
+	h2Tr := &http2.Transport{
+		DialTLSContext: func(ctx context.Context, network, _ string, _ *tls.Config) (net.Conn, error) {
+			return frag.DialChromeH2WithProtect(ctx, network, cfg.ServerAddr, cfg.ServerName, cfg.InsecureTLS, fcfg, cfg.ProtectFD)
+		},
+		ReadIdleTimeout: 15 * time.Second,
+		PingTimeout:     10 * time.Second,
+	}
+
+	h, _, _ := net.SplitHostPort(cfg.ServerAddr)
+	if h == "" {
+		h = cfg.ServerAddr
+	}
+	c := &Client{
+		cfg:       cfg,
+		keys:      keys,
+		sessionID: sid,
+		fragCfg:   fcfg,
+		h3Tr:      h3Tr,
+		h2Tr:      h2Tr,
+		h3Client:  &http.Client{Transport: h3Tr},
+		h2Client:  &http.Client{Transport: h2Tr},
+		hopper:    frag.NewPortHopper(cfg.HopPorts),
+		host:      h,
+		url:       "https://" + cfg.ServerAddr + cfg.TunnelPath,
+		reprobeCh: make(chan struct{}, 1),
+	}
+	if cfg.CascadeAddr != "" {
+		sub, err := New(Config{
+			ServerAddr:  cfg.CascadeAddr,
+			ServerName:  cfg.CascadeSNI,
+			TunnelPath:  cfg.TunnelPath,
+			PSKHex:      cfg.PSKHex,
+			InsecureTLS: cfg.InsecureTLS,
+			LaneMode:    "h2",
+			FragEnabled: cfg.FragEnabled,
+			ProtectFD:   cfg.ProtectFD,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("init cascade tier: %w", err)
+		}
+		c.cascadeCli = sub
+	}
+	if cfg.WhitelistAddr != "" {
+		sub, err := New(Config{
+			ServerAddr:  cfg.WhitelistAddr,
+			ServerName:  cfg.WhitelistSNI,
+			TunnelPath:  cfg.TunnelPath,
+			PSKHex:      cfg.PSKHex,
+			InsecureTLS: cfg.InsecureTLS,
+			LaneMode:    "split",
+			FragEnabled: cfg.FragEnabled,
+			ProtectFD:   cfg.ProtectFD,
+		})
+		if err != nil {
+			if c.cascadeCli != nil {
+				c.cascadeCli.Close()
+			}
+			return nil, fmt.Errorf("init whitelist tier: %w", err)
+		}
+		c.whitelistCli = sub
+	}
+	return c, nil
+}
+
+func (c *Client) Close() {
+	if c.cascadeCli != nil {
+		c.cascadeCli.Close()
+	}
+	if c.whitelistCli != nil {
+		c.whitelistCli.Close()
+	}
+	if c.h3Tr != nil {
+		_ = c.h3Tr.Close()
+	}
+	if c.h2Tr != nil {
+		c.h2Tr.CloseIdleConnections()
+	}
+}
+
+func (c *Client) FragConfig() frag.Config { return c.fragCfg }
+func (c *Client) ServerURL() string       { return c.url }
+func (c *Client) ServerName() string      { return c.cfg.ServerName }
+
+func (c *Client) LaneStats() (h3Fails, h3Stalls, h2Fails, h2Stalls uint64) {
+	return c.lanes[LaneH3].failures.Load(), c.lanes[LaneH3].stalls.Load(),
+		c.lanes[LaneH2].failures.Load(), c.lanes[LaneH2].stalls.Load()
+}
+
+func (c *Client) RecordThroughput(lane uint8, bytes int64, dur time.Duration) {
+	if lane >= 2 || bytes <= 0 || dur <= 0 {
+		return
+	}
+	mbps := (float64(bytes) * 8.0) / (dur.Seconds() * 1e6)
+	prev := math.Float64frombits(c.lanes[lane].ewmaMbpsBits.Load())
+	next := mbps
+	if prev > 0 {
+		next = prev*0.7 + mbps*0.3
+	}
+	c.lanes[lane].ewmaMbpsBits.Store(math.Float64bits(next))
+}
+
+func (c *Client) LaneMbps() (h3Mbps, h2Mbps float64) {
+	return math.Float64frombits(c.lanes[LaneH3].ewmaMbpsBits.Load()),
+		math.Float64frombits(c.lanes[LaneH2].ewmaMbpsBits.Load())
+}
+
+// TriggerReprobe signals the background monitor to immediately re-evaluate lanes
+// (e.g. after a Wi-Fi <-> LTE handoff).
+func (c *Client) TriggerReprobe() {
+	select {
+	case c.reprobeCh <- struct{}{}:
+	default:
+	}
+}
+
+// StartMonitor periodically re-runs ProbeAndSelectLane in the background until ctx is canceled.
+func (c *Client) StartMonitor(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = 60 * time.Second
+	}
+	go func() {
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				_, _, _, _, _ = c.ProbeAndSelectLane(ctx)
+			case <-c.reprobeCh:
+				_, _, _, _, _ = c.ProbeAndSelectLane(ctx)
+			}
+		}
+	}()
+}
+
+func (c *Client) IssueCookie(lane uint8) (string, error) {
+	epoch := c.lanes[lane].epoch.Add(1)
+	return c.keys.IssueCookieHeader(c.sessionID, lane, epoch, uint32(time.Now().Unix()))
+}
+
+func (c *Client) targetURLForLane(lane uint8) string {
+	if lane == LaneH3 && c.hopper.Enabled() {
+		p := c.hopper.Current()
+		if p > 0 {
+			return "https://" + net.JoinHostPort(c.host, strconv.Itoa(p)) + c.cfg.TunnelPath
+		}
+	}
+	return c.url
+}
+
+func (c *Client) MarkLaneFailed(lane uint8, stalled16k bool) {
+	if stalled16k {
+		c.lanes[lane].stalls.Add(1)
+	} else {
+		c.lanes[lane].failures.Add(1)
+	}
+	if lane == LaneH3 && c.hopper.Enabled() {
+		c.hopper.Next()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ls := &c.lanes[lane]
+	if ls.backoffDur < 2*time.Second {
+		ls.backoffDur = 2 * time.Second
+	} else if ls.backoffDur < 32*time.Second {
+		ls.backoffDur *= 2
+	}
+	ls.backoffUntil = time.Now().Add(ls.backoffDur)
+}
+
+func (c *Client) MarkLaneOK(lane uint8) {
+	c.mu.Lock()
+	c.lanes[lane].backoffDur = 0
+	c.lanes[lane].backoffUntil = time.Time{}
+	c.mu.Unlock()
+}
+
+func (c *Client) PickLane() uint8 {
+	switch c.cfg.LaneMode {
+	case "h3":
+		return LaneH3
+	case "h2":
+		return LaneH2
+	case "split":
+		return LaneSplit
+	default:
+		pref := uint8(c.preferred.Load())
+		alt := LaneH2
+		if pref == LaneH2 {
+			alt = LaneH3
+		}
+		c.mu.Lock()
+		prefDown := time.Now().Before(c.lanes[pref].backoffUntil)
+		altDown := time.Now().Before(c.lanes[alt].backoffUntil)
+		c.mu.Unlock()
+		if prefDown && !altDown {
+			return alt
+		}
+		return pref
+	}
+}
+
+// ProbeAndSelectLane runs a 512 KB bulk probe on both h3 and h2 (catching both
+// the 16 KB DPI freeze zone and ISP UDP throttling) and selects h2 if h3 fails,
+// stalls, or is >1.8x slower than h2.
+func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2Ms float64, h3Err, h2Err error) {
+	const probeBytes = 512 * 1024
+	probe := func(lane uint8) (float64, error) {
+		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		var hdr [9]byte
+		hdr[0] = server.ModeDownload
+		binary.BigEndian.PutUint64(hdr[1:9], probeBytes)
+		t0 := time.Now()
+		resp, err := c.OpenStream(pctx, lane, readerFromBytes(hdr[:]))
+		if err != nil {
+			return 0, err
+		}
+		defer resp.Body.Close()
+		n, err := io.Copy(io.Discard, resp.Body)
+		dur := time.Since(t0)
+		if err != nil || n != probeBytes {
+			if err == nil {
+				err = fmt.Errorf("short probe read: %d", n)
+			}
+			c.MarkLaneFailed(lane, n >= stallZoneMinBytes && n <= stallZoneMaxBytes)
+			return 0, err
+		}
+		c.RecordThroughput(lane, n, dur)
+		return float64(dur.Microseconds()) / 1000.0, nil
+	}
+
+	h3Ms, h3Err = probe(LaneH3)
+	h2Ms, h2Err = probe(LaneH2)
+
+	if h3Err != nil && h2Err == nil {
+		c.preferred.Store(uint32(LaneH2))
+		return LaneH2, h3Ms, h2Ms, h3Err, h2Err
+	}
+	if h2Err != nil && h3Err == nil {
+		c.preferred.Store(uint32(LaneH3))
+		return LaneH3, h3Ms, h2Ms, h3Err, h2Err
+	}
+	if h3Err == nil && h2Err == nil && h3Ms > h2Ms*1.8 {
+		c.preferred.Store(uint32(LaneH2))
+		return LaneH2, h3Ms, h2Ms, h3Err, h2Err
+	}
+	c.preferred.Store(uint32(LaneH3))
+	return LaneH3, h3Ms, h2Ms, h3Err, h2Err
+}
+
+type byteSliceReader struct {
+	b []byte
+	i int
+}
+
+func readerFromBytes(b []byte) io.Reader { return &byteSliceReader{b: b} }
+
+func (r *byteSliceReader) Read(p []byte) (int, error) {
+	if r.i >= len(r.b) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.b[r.i:])
+	r.i += n
+	return n, nil
+}
+
+func (c *Client) httpClientFor(lane uint8) *http.Client {
+	if lane == LaneH2 {
+		return c.h2Client
+	}
+	return c.h3Client
+}
+
+func (c *Client) OpenStream(ctx context.Context, lane uint8, body io.Reader) (*http.Response, error) {
+	cookie, err := c.IssueCookie(lane)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.targetURLForLane(lane), body)
+	if err != nil {
+		return nil, err
+	}
+	req.Host = c.cfg.ServerName
+	frag.ApplyChromeHeaders(req, c.cfg.ServerName)
+	req.Header.Set("Cookie", cookie)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Cache-Control", "no-store")
+	resp, err := c.httpClientFor(lane).Do(req)
+	if err != nil {
+		c.MarkLaneFailed(lane, false)
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		c.MarkLaneFailed(lane, false)
+		return nil, fmt.Errorf("unexpected status %d on lane %d", resp.StatusCode, lane)
+	}
+	if lane == LaneH3 {
+		resp.Body = NewStallGuardReader(resp.Body, defaultStallLimit, func() {
+			c.MarkLaneFailed(LaneH3, true)
+		})
+	}
+	c.MarkLaneOK(lane)
+	return resp, nil
+}
+
+func (c *Client) DoRawRequest(ctx context.Context, lane uint8, method, path string, headers map[string]string, body io.Reader) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "https://"+c.cfg.ServerAddr+path, body)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Host = c.cfg.ServerName
+	frag.ApplyChromeHeaders(req, c.cfg.ServerName)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.httpClientFor(lane).Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+	return resp.StatusCode, data, err
+}
+
+func EncodeTargetAddr(addr string) ([]byte, error) {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return nil, fmt.Errorf("invalid port %q", portStr)
+	}
+	var out []byte
+	if ip := net.ParseIP(host); ip != nil {
+		if ip4 := ip.To4(); ip4 != nil {
+			out = append(out, server.AddrIPv4)
+			out = append(out, ip4...)
+		} else {
+			out = append(out, server.AddrIPv6)
+			out = append(out, ip.To16()...)
+		}
+	} else {
+		if len(host) > 255 {
+			return nil, fmt.Errorf("domain too long")
+		}
+		out = append(out, server.AddrDomain, byte(len(host)))
+		out = append(out, []byte(host)...)
+	}
+	var pbuf [2]byte
+	binary.BigEndian.PutUint16(pbuf[:], uint16(port))
+	out = append(out, pbuf[:]...)
+	return out, nil
+}
+
+// TunnelStream represents an open bidirectional stream to a remote TCP target.
+type TunnelStream struct {
+	Reader io.ReadCloser
+	Writer io.WriteCloser
+	Lane   uint8
+}
+
+func (c *Client) DialTCP(ctx context.Context, target string) (*TunnelStream, error) {
+	if c.cascadeCli != nil || c.whitelistCli != nil {
+		return c.DialTCPWithLadder(ctx, target)
+	}
+	primary := c.PickLane()
+	ts, err := c.dialTCPOnLane(ctx, primary, target)
+	if err == nil {
+		return ts, nil
+	}
+	if c.cfg.LaneMode == "auto" {
+		fallback := LaneH2
+		if primary == LaneH2 {
+			fallback = LaneH3
+		}
+		return c.dialTCPOnLane(ctx, fallback, target)
+	}
+	return nil, err
+}
+
+func (c *Client) dialTCPOnLane(ctx context.Context, lane uint8, target string) (*TunnelStream, error) {
+	if lane == LaneH3 && c.cfg.LaneMode == "auto" {
+		ts, _, err := c.OpenResumableTCP(ctx, lane, target)
+		return ts, err
+	}
+	addrBytes, err := EncodeTargetAddr(target)
+	if err != nil {
+		return nil, err
+	}
+	initHdr := append([]byte{server.ModeTCPProxy}, addrBytes...)
+	var body io.ReadCloser
+	var pw io.WriteCloser
+	if lane == LaneSplit {
+		body, pw, err = c.OpenSplit(ctx, initHdr)
+	} else {
+		var resp *http.Response
+		resp, pw, err = c.OpenBidirectional(ctx, lane, initHdr)
+		if resp != nil {
+			body = resp.Body
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	var status [1]byte
+	if _, err := io.ReadFull(body, status[:]); err != nil {
+		_ = body.Close()
+		_ = pw.Close()
+		c.MarkLaneFailed(lane, false)
+		return nil, err
+	}
+	if status[0] != 0x00 {
+		_ = body.Close()
+		_ = pw.Close()
+		return nil, fmt.Errorf("remote dial failed with status 0x%02x", status[0])
+	}
+	return &TunnelStream{Reader: body, Writer: pw, Lane: lane}, nil
+}
+
+// DialUDP opens a framed bidirectional UDP relay stream over the active lane.
+func (c *Client) DialUDP(ctx context.Context) (*TunnelStream, error) {
+	primary := c.PickLane()
+	if primary == LaneSplit {
+		r, w, err := c.OpenSplit(ctx, []byte{server.ModeUDPRelay})
+		if err != nil {
+			return nil, err
+		}
+		return &TunnelStream{Reader: r, Writer: w, Lane: LaneSplit}, nil
+	}
+	resp, pw, err := c.OpenBidirectional(ctx, primary, []byte{server.ModeUDPRelay})
+	if err == nil {
+		return &TunnelStream{Reader: resp.Body, Writer: pw, Lane: primary}, nil
+	}
+	if c.cfg.LaneMode == "auto" {
+		fallback := LaneH2
+		if primary == LaneH2 {
+			fallback = LaneH3
+		}
+		resp2, pw2, err2 := c.OpenBidirectional(ctx, fallback, []byte{server.ModeUDPRelay})
+		if err2 != nil {
+			return nil, err2
+		}
+		return &TunnelStream{Reader: resp2.Body, Writer: pw2, Lane: fallback}, nil
+	}
+	return nil, err
+}
+
+// OpenBidirectional starts a streaming POST on the given lane, immediately
+// writes initHeader without closing the request body, and returns the 200
+// response plus the live PipeWriter for subsequent upstream writes.
+func (c *Client) OpenBidirectional(ctx context.Context, lane uint8, initHeader []byte) (*http.Response, *io.PipeWriter, error) {
+	cookie, err := c.IssueCookie(lane)
+	if err != nil {
+		return nil, nil, err
+	}
+	pr, pw := io.Pipe()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.targetURLForLane(lane), pr)
+	if err != nil {
+		_ = pr.Close()
+		_ = pw.Close()
+		return nil, nil, err
+	}
+	req.Host = c.cfg.ServerName
+	frag.ApplyChromeHeaders(req, c.cfg.ServerName)
+	req.Header.Set("Cookie", cookie)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Cache-Control", "no-store")
+
+	// Write the mode header in a goroutine so Do() can read it while sending headers.
+	go func() {
+		if len(initHeader) > 0 {
+			_, _ = pw.Write(initHeader)
+		}
+	}()
+
+	resp, err := c.httpClientFor(lane).Do(req)
+	if err != nil {
+		_ = pw.Close()
+		_ = pr.Close()
+		c.MarkLaneFailed(lane, false)
+		return nil, nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		_ = pw.Close()
+		_ = pr.Close()
+		c.MarkLaneFailed(lane, false)
+		return nil, nil, fmt.Errorf("unexpected status %d on lane %d", resp.StatusCode, lane)
+	}
+	if lane == LaneH3 {
+		resp.Body = NewStallGuardReader(resp.Body, defaultStallLimit, func() {
+			c.MarkLaneFailed(LaneH3, true)
+		})
+	}
+	c.MarkLaneOK(lane)
+	return resp, pw, nil
+}

@@ -17,6 +17,8 @@ constexpr unsigned max_streams = 16;
 constexpr size_t stream_replay_cap = 65536;
 constexpr size_t tombstone_cap = 64;
 constexpr uint64_t tombstone_ttl_ms = 10000;
+constexpr unsigned max_stream_tail_retries = 6;
+constexpr uint64_t half_close_timeout_ms = 2000;
 constexpr uint32_t max_probe_bytes = 64 * max_chunk;
 constexpr unsigned max_frags = 64;
 constexpr uint64_t frag_timeout_ms = 250;
@@ -53,6 +55,7 @@ enum class FrameType : uint8_t {
     UdpDatagram = 0x06,  // Unreliable UDP datagram (no double-ARQ)
     Chaff = 0x07,        // Optional bounded cover frame
     BulkProbe = 0x08,    // >32 KB bulk healthcheck payload (separate from control ARQ)
+    StreamAck = 0x09,    // Unreliable cumulative stream ACK (outside Control ARQ window)
 };
 
 enum class CtrlType : uint8_t {
@@ -221,11 +224,17 @@ class Session {
         uint64_t rx_ack_due_ms{};
         uint64_t last_tx_ms{};
         uint64_t tail_wait_ms{};
+        uint64_t rx_fin_ms{};
+        uint64_t last_dup_ack_ms{};
+        uint8_t tail_retries{};
     };
 
     struct Tombstone {
         uint32_t id{};
         uint64_t expires_ms{};
+        uint64_t rx_next{};
+        uint64_t last_ack_ms{};
+        bool fin_acked{};
         bool used{};
     };
 
@@ -252,6 +261,9 @@ class Session {
     StreamState streams_[max_streams]{};
     std::vector<Tombstone> tombstones_;
     size_t tombstone_cursor_{};
+    uint64_t tombstone_watermark_{};  // All stream_id < tombstone_watermark_ are tombstoned.
+    uint32_t max_tombstoned_id_{};
+    uint64_t last_watermark_ack_ms_{};
     uint64_t replay_tx_next_ms_{};
     unsigned replay_tx_burst_{};
     std::vector<Frame> tx_queue_;
@@ -283,9 +295,14 @@ class Session {
     void store_stream_replay(StreamState& st, const uint8_t* data, size_t len);
     void schedule_stream_replay();
     void emit_replay_chunk(uint64_t now, Frame& out, bool& emitted);
+    Frame build_stream_ack(uint32_t sid, uint64_t rx_next, bool fin_acked, unsigned lane) const;
+    void handle_stream_ack(uint32_t sid, uint64_t acked, bool fin_acked, bool need_replay, uint64_t now);
+    void close_stream(StreamState& st, uint64_t now);
     void maybe_release_stream(StreamState& st, uint64_t now);
     bool is_tombstoned(uint32_t id, uint64_t now) const;
-    void record_tombstone(uint32_t id, uint64_t now);
+    void advance_tombstone_watermark();
+    void record_tombstone(uint32_t id, uint64_t rx_next, bool fin_acked, uint64_t now);
+    void maybe_enqueue_tombstone_ack(uint32_t sid, uint64_t pkt_end, bool has_fin, unsigned lane, uint64_t now);
 
 public:
     Session();
@@ -346,6 +363,7 @@ public:
     LaneStats lane_stats(unsigned lane) const;
     uint64_t stream_rx_offset(uint32_t stream_id) const;
     uint64_t stream_tx_acked(uint32_t stream_id) const;
+    unsigned active_streams() const;
 };
 
 }  // namespace l3ap

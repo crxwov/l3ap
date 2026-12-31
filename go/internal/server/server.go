@@ -1,0 +1,605 @@
+package server
+
+import (
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
+	"golang.org/x/net/http2"
+
+	"l3ap/internal/auth"
+	"l3ap/internal/frag"
+)
+
+const (
+	ModeTCPProxy          = 0x01
+	ModeDownload          = 0x02
+	ModeUpload            = 0x03
+	ModeEcho              = 0x04
+	ModeUDPRelay          = 0x05
+	ModeDownloadResumable = 0x06
+	ModeResume            = 0x07
+	ModeTCPProxyResumable = 0x08
+
+	AddrIPv4   = 0x01
+	AddrDomain = 0x03
+	AddrIPv6   = 0x04
+
+	MaxDownloadBytes = 256 * 1024 * 1024
+)
+
+type Config struct {
+	ListenHost    string `json:"listen_host"`
+	ListenPort    int    `json:"listen_port"`
+	TunnelPath    string `json:"tunnel_path"`
+	PSKHex        string `json:"psk_hex"`
+	CertPath      string `json:"cert_path"`
+	KeyPath       string `json:"key_path"`
+	DecoyUpstream string `json:"decoy_upstream"`
+	AllowAnyLane  bool   `json:"allow_any_lane"`
+	ShapeStreams  bool   `json:"shape_streams"`
+	HopPorts      []int  `json:"hop_ports"`
+}
+
+func LoadConfig(path string) (Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	var cfg Config
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return Config{}, err
+	}
+	if cfg.ListenHost == "" {
+		cfg.ListenHost = "0.0.0.0"
+	}
+	if cfg.ListenPort == 0 {
+		cfg.ListenPort = 18443
+	}
+	if cfg.TunnelPath == "" {
+		cfg.TunnelPath = "/api/v1/sync"
+	}
+	return cfg, nil
+}
+
+type Server struct {
+	cfg      Config
+	gate     *auth.Gate
+	decoy    http.Handler
+	h2Srv    *http.Server
+	h3Srv    *http3.Server
+	tlsCfg   *tls.Config
+	fragCfg  frag.Config
+	randBuf  []byte
+	addr     string
+	tcpLn    net.Listener
+	udpConn  *net.UDPConn
+	extraUDPs     []*net.UDPConn
+	mu            sync.Mutex
+	started       bool
+	shutdown      bool
+	lastUA        atomic.Value
+	splitMu       sync.Mutex
+	splitSessions map[string]*splitSession
+	resumeMu      sync.Mutex
+	resumeMap     map[string]*resumeBuffer
+}
+
+func New(cfg Config, cert tls.Certificate) (*Server, error) {
+	psk, err := hex.DecodeString(cfg.PSKHex)
+	if err != nil || len(psk) != auth.PSKLen {
+		return nil, fmt.Errorf("invalid psk_hex: must be 64 hex chars")
+	}
+	gate, err := auth.NewGate(psk, cfg.TunnelPath, cfg.AllowAnyLane)
+	if err != nil {
+		return nil, err
+	}
+
+	var decoy http.Handler
+	altSvc := fmt.Sprintf(`h3=":%d"; ma=86400`, cfg.ListenPort)
+	if cfg.DecoyUpstream != "" {
+		u, err := url.Parse(cfg.DecoyUpstream)
+		if err != nil {
+			return nil, fmt.Errorf("invalid decoy_upstream: %w", err)
+		}
+		rp := httputil.NewSingleHostReverseProxy(u)
+		origDirector := rp.Director
+		rp.Director = func(req *http.Request) {
+			origDirector(req)
+			req.Host = u.Host
+			req.URL.Scheme = u.Scheme
+			req.URL.Host = u.Host
+			req.Header.Del("Cookie")
+			// Rewrite unauthenticated POST/CONNECT probes on tunnel_path to GET / so decoy
+			// returns a realistic, uniform site response without leaking 405 hints.
+			if req.URL.Path == cfg.TunnelPath && req.Method != http.MethodGet && req.Method != http.MethodHead {
+				req.Method = http.MethodGet
+				req.URL.Path = "/"
+				req.URL.RawPath = ""
+				req.URL.RawQuery = ""
+				req.Body = nil
+				req.ContentLength = 0
+				req.Header.Del("Content-Type")
+				req.Header.Del("Content-Length")
+			}
+		}
+		rp.ModifyResponse = func(resp *http.Response) error {
+			resp.Header.Set("Alt-Svc", altSvc)
+			return nil
+		}
+		decoy = rp
+	} else {
+		decoy = builtInDecoyHandler(cfg.ListenPort)
+	}
+
+	// Fixed-size PRNG block cycled for fast download benchmarking.
+	rb := make([]byte, 64*1024)
+	if _, err := rand.Read(rb); err != nil {
+		return nil, err
+	}
+
+	s := &Server{
+		cfg:     cfg,
+		gate:    gate,
+		decoy:   decoy,
+		fragCfg: frag.DefaultConfig(cfg.ShapeStreams),
+		randBuf: rb,
+		addr:    net.JoinHostPort(cfg.ListenHost, strconv.Itoa(cfg.ListenPort)),
+	}
+
+	mux := http.HandlerFunc(s.handle)
+	s.tlsCfg = &tls.Config{
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS13,
+		NextProtos:   []string{"h3", "h2", "http/1.1"},
+	}
+
+	h2TLS := s.tlsCfg.Clone()
+	h2TLS.NextProtos = []string{"h2", "http/1.1"}
+	s.h2Srv = &http.Server{
+		Addr:              s.addr,
+		Handler:           mux,
+		TLSConfig:         h2TLS,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if err := http2.ConfigureServer(s.h2Srv, &http2.Server{MaxConcurrentStreams: 256}); err != nil {
+		return nil, err
+	}
+
+	s.h3Srv = &http3.Server{
+		Addr:    s.addr,
+		Handler: mux,
+		TLSConfig: http3.ConfigureTLSConfig(&tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS13,
+			NextProtos:   []string{http3.NextProtoH3},
+		}),
+		QUICConfig: &quic.Config{
+			InitialStreamReceiveWindow:     4 << 20,
+			MaxStreamReceiveWindow:         16 << 20,
+			InitialConnectionReceiveWindow: 8 << 20,
+			MaxConnectionReceiveWindow:     32 << 20,
+			KeepAlivePeriod:                15 * time.Second,
+			MaxIdleTimeout:                 60 * time.Second,
+			EnableDatagrams:                true,
+		},
+	}
+
+	return s, nil
+}
+
+func NewFromFiles(cfg Config) (*Server, error) {
+	cert, err := tls.LoadX509KeyPair(cfg.CertPath, cfg.KeyPath)
+	if err != nil {
+		return nil, err
+	}
+	return New(cfg, cert)
+}
+
+func (s *Server) Start() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		return nil
+	}
+
+	tcpLn, err := net.Listen("tcp", s.addr)
+	if err != nil {
+		return err
+	}
+	boundAddr := tcpLn.Addr().String()
+	udpAddr, err := net.ResolveUDPAddr("udp", boundAddr)
+	if err != nil {
+		_ = tcpLn.Close()
+		return err
+	}
+	udpConn, err := net.ListenUDP("udp", udpAddr)
+	if err != nil {
+		_ = tcpLn.Close()
+		return err
+	}
+	_ = udpConn.SetReadBuffer(7 << 20)
+	_ = udpConn.SetWriteBuffer(7 << 20)
+
+	s.tcpLn = tcpLn
+	s.udpConn = udpConn
+	s.addr = boundAddr
+	s.started = true
+
+	tlsLn := tls.NewListener(tcpLn, s.h2Srv.TLSConfig)
+	go func() {
+		if err := s.h2Srv.Serve(tlsLn); err != nil && err != http.ErrServerClosed {
+			log.Printf("h2 server error: %v", err)
+		}
+	}()
+	go func() {
+		if err := s.h3Srv.Serve(udpConn); err != nil && err != http.ErrServerClosed {
+			s.mu.Lock()
+			shut := s.shutdown
+			s.mu.Unlock()
+			if !shut {
+				log.Printf("h3 server error: %v", err)
+			}
+		}
+	}()
+	for _, p := range s.cfg.HopPorts {
+		if p <= 0 || p == s.cfg.ListenPort {
+			continue
+		}
+		haddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(s.cfg.ListenHost, strconv.Itoa(p)))
+		if err != nil {
+			continue
+		}
+		hconn, err := net.ListenUDP("udp", haddr)
+		if err != nil {
+			log.Printf("h3 hop port %d bind skipped: %v", p, err)
+			continue
+		}
+		_ = hconn.SetReadBuffer(7 << 20)
+		_ = hconn.SetWriteBuffer(7 << 20)
+		s.extraUDPs = append(s.extraUDPs, hconn)
+		go func(c *net.UDPConn, port int) {
+			if err := s.h3Srv.Serve(c); err != nil && err != http.ErrServerClosed {
+				s.mu.Lock()
+				shut := s.shutdown
+				s.mu.Unlock()
+				if !shut {
+					log.Printf("h3 hop port %d error: %v", port, err)
+				}
+			}
+		}(hconn, p)
+	}
+	return nil
+}
+
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.addr
+}
+
+func (s *Server) RejectedCount() uint64 {
+	return s.gate.Rejected()
+}
+
+func (s *Server) LastUserAgent() string {
+	v, _ := s.lastUA.Load().(string)
+	return v
+}
+
+func (s *Server) Close() error {
+	s.mu.Lock()
+	s.shutdown = true
+	s.mu.Unlock()
+
+	var err1, err2 error
+	if s.h2Srv != nil {
+		err1 = s.h2Srv.Close()
+	}
+	if s.h3Srv != nil {
+		err2 = s.h3Srv.Close()
+	}
+	if s.udpConn != nil {
+		_ = s.udpConn.Close()
+	}
+	for _, c := range s.extraUDPs {
+		_ = c.Close()
+	}
+	if err1 != nil {
+		return err1
+	}
+	return err2
+}
+
+func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
+	if ua := r.Header.Get("User-Agent"); ua != "" {
+		s.lastUA.Store(ua)
+	}
+	splitID := r.URL.Query().Get("s")
+	if r.Method == http.MethodGet && splitID == "" {
+		s.decoy.ServeHTTP(w, r)
+		return
+	}
+	cookieHeader := r.Header.Get("Cookie")
+	if _, ok := s.gate.Inspect(r.Method, r.URL.Path, cookieHeader, uint32(time.Now().Unix())); !ok {
+		s.decoy.ServeHTTP(w, r)
+		return
+	}
+	if splitID != "" {
+		s.handleSplit(w, r, splitID)
+		return
+	}
+
+	var modeBuf [1]byte
+	if _, err := io.ReadFull(r.Body, modeBuf[:]); err != nil {
+		s.decoy.ServeHTTP(w, r)
+		return
+	}
+
+	switch modeBuf[0] {
+	case ModeTCPProxy:
+		s.handleTCPProxy(w, r)
+	case ModeDownload:
+		s.handleDownload(w, r)
+	case ModeUpload:
+		s.handleUpload(w, r)
+	case ModeEcho:
+		s.handleEcho(w, r)
+	case ModeUDPRelay:
+		s.handleUDPRelay(w, r)
+	case ModeDownloadResumable:
+		s.handleDownloadResumable(w, r)
+	case ModeResume:
+		s.handleResume(w, r)
+	case ModeTCPProxyResumable:
+		s.handleTCPProxyResumable(w, r)
+	default:
+		s.decoy.ServeHTTP(w, r)
+	}
+}
+
+func readTargetAddr(r io.Reader) (string, error) {
+	var atype [1]byte
+	if _, err := io.ReadFull(r, atype[:]); err != nil {
+		return "", err
+	}
+	var host string
+	switch atype[0] {
+	case AddrIPv4:
+		var ip [4]byte
+		if _, err := io.ReadFull(r, ip[:]); err != nil {
+			return "", err
+		}
+		host = net.IP(ip[:]).String()
+	case AddrIPv6:
+		var ip [16]byte
+		if _, err := io.ReadFull(r, ip[:]); err != nil {
+			return "", err
+		}
+		host = net.IP(ip[:]).String()
+	case AddrDomain:
+		var dlen [1]byte
+		if _, err := io.ReadFull(r, dlen[:]); err != nil {
+			return "", err
+		}
+		dom := make([]byte, dlen[0])
+		if _, err := io.ReadFull(r, dom); err != nil {
+			return "", err
+		}
+		host = string(dom)
+	default:
+		return "", fmt.Errorf("unsupported atype %d", atype[0])
+	}
+	var portBuf [2]byte
+	if _, err := io.ReadFull(r, portBuf[:]); err != nil {
+		return "", err
+	}
+	port := binary.BigEndian.Uint16(portBuf[:])
+	return net.JoinHostPort(host, strconv.Itoa(int(port))), nil
+}
+
+func (s *Server) handleTCPProxy(w http.ResponseWriter, r *http.Request) {
+	fl, _ := w.(http.Flusher)
+	target, err := readTargetAddr(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte{0x01})
+		if fl != nil {
+			fl.Flush()
+		}
+		return
+	}
+	conn, err := net.DialTimeout("tcp", target, 10*time.Second)
+	if err != nil {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte{0x02})
+		if fl != nil {
+			fl.Flush()
+		}
+		return
+	}
+	defer conn.Close()
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+	}
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte{0x00})
+	if fl != nil {
+		fl.Flush()
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = io.Copy(conn, r.Body)
+		if tc, ok := conn.(*net.TCPConn); ok {
+			_ = tc.CloseWrite()
+		}
+	}()
+
+	var out io.Writer = w
+	if s.cfg.ShapeStreams {
+		out = frag.NewShapedWriter(w, s.fragCfg)
+	}
+	buf := make([]byte, 32*1024)
+	for {
+		n, rerr := conn.Read(buf)
+		if n > 0 {
+			if _, werr := out.Write(buf[:n]); werr != nil {
+				break
+			}
+			if fl != nil {
+				fl.Flush()
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	<-done
+}
+
+func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	var lenBuf [8]byte
+	if _, err := io.ReadFull(r.Body, lenBuf[:]); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	total := binary.BigEndian.Uint64(lenBuf[:])
+	if total > MaxDownloadBytes {
+		total = MaxDownloadBytes
+	}
+
+	fl, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(http.StatusOK)
+	if fl != nil {
+		fl.Flush()
+	}
+
+	var out io.Writer = w
+	if s.cfg.ShapeStreams {
+		out = frag.NewShapedWriter(w, s.fragCfg)
+	}
+	var sent uint64
+	for sent < total {
+		chunk := uint64(32 * 1024)
+		if rem := total - sent; rem < chunk {
+			chunk = rem
+		}
+		off := int(sent % uint64(len(s.randBuf)/2))
+		n, err := out.Write(s.randBuf[off : off+int(chunk)])
+		sent += uint64(n)
+		if err != nil {
+			return
+		}
+	}
+	if fl != nil {
+		fl.Flush()
+	}
+}
+
+func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
+	fl, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(http.StatusOK)
+	if fl != nil {
+		fl.Flush()
+	}
+	start := time.Now()
+	n, err := io.Copy(io.Discard, r.Body)
+	elapsed := time.Since(start)
+	if err != nil {
+		return
+	}
+	var resp [16]byte
+	binary.BigEndian.PutUint64(resp[0:8], uint64(n))
+	binary.BigEndian.PutUint64(resp[8:16], uint64(elapsed.Microseconds()))
+	_, _ = w.Write(resp[:])
+	if fl != nil {
+		fl.Flush()
+	}
+}
+
+func (s *Server) handleEcho(w http.ResponseWriter, r *http.Request) {
+	fl, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(http.StatusOK)
+	if fl != nil {
+		fl.Flush()
+	}
+
+	var hdr [2]byte
+	buf := make([]byte, 65536)
+	for {
+		if _, err := io.ReadFull(r.Body, hdr[:]); err != nil {
+			return
+		}
+		plen := int(binary.BigEndian.Uint16(hdr[:]))
+		if plen > len(buf) {
+			return
+		}
+		if plen > 0 {
+			if _, err := io.ReadFull(r.Body, buf[:plen]); err != nil {
+				return
+			}
+		}
+		if _, err := w.Write(hdr[:]); err != nil {
+			return
+		}
+		if plen > 0 {
+			if _, err := w.Write(buf[:plen]); err != nil {
+				return
+			}
+		}
+		if fl != nil {
+			fl.Flush()
+		}
+	}
+}
+
+func builtInDecoyHandler(port int) http.Handler {
+	altSvc := fmt.Sprintf(`h3=":%d"; ma=86400`, port)
+	const indexHTML = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Status</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:12vh auto;padding:0 20px;color:#18181b;line-height:1.5}h1{font-size:20px;font-weight:600}p{color:#52525b;font-size:14px}</style>
+</head><body><h1>Edge Node</h1><p>All regional services are operating normally.</p></body></html>`
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Alt-Svc", altSvc)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Server", "nginx")
+		switch r.URL.Path {
+		case "/", "/index.html":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(indexHTML))
+		case "/health", "/api/v1/health":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"not_found"}`))
+		}
+	})
+}

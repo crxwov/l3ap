@@ -558,7 +558,7 @@ void test_review_items_a_to_d() {
     Frame f{};
     DeliveredEvent ev{};
 
-    // A: Clean 100 KB upload (> 64 KB replay cap) with ZERO manual send_stream_resume.
+    // A: Clean 100 KB upload (> 64 KB replay cap) with ZERO manual send_stream_resume and an in-flight tail.
     Session ca, sa;
     ca.init_auth(psk, sid, false);
     sa.init_auth(psk, sid, true);
@@ -566,20 +566,48 @@ void test_review_items_a_to_d() {
     assert(sa.register_lane(0, LaneKind::H3Udp, 1, 0));
     std::vector<uint8_t> sent_a, recv_a;
     std::vector<DeliveredEvent> ev_s, ev_c;
+    std::vector<Frame> inflight_a;
+    unsigned spurious_replays = 0;
     for (int i = 0; i < 100; ++i) {
         std::vector<uint8_t> chunk(1000, uint8_t(i % 251));
         sent_a.insert(sent_a.end(), chunk.begin(), chunk.end());
         assert(ca.send_stream(1, chunk.data(), chunk.size(), 0, uint64_t(10 + i), f));
-        if (sa.receive(f.data, f.size, 0, uint64_t(10 + i), ev) &&
-            ev.kind == DeliveredEvent::Kind::StreamData) {
+        inflight_a.push_back(f);
+        // Keep an 8-chunk in-flight lead so every 16 KB auto-ACK arrives with acked < tx_next.
+        if (inflight_a.size() > 8) {
+            Frame df = inflight_a.front();
+            inflight_a.erase(inflight_a.begin());
+            if (sa.receive(df.data, df.size, 0, uint64_t(10 + i), ev) &&
+                ev.kind == DeliveredEvent::Kind::StreamData) {
+                recv_a.insert(recv_a.end(), ev.data, ev.data + ev.size);
+            }
+        }
+        for (int step = 0; step < 4; ++step) {
+            while (sa.poll(uint64_t(10 + i), f)) {
+                if (ca.receive(f.data, f.size, f.path, uint64_t(10 + i), ev)) ev_c.push_back(ev);
+            }
+            while (ca.poll(uint64_t(10 + i), f)) {
+                if (f.data[0] == static_cast<uint8_t>(FrameType::StreamData)) ++spurious_replays;
+                if (sa.receive(f.data, f.size, f.path, uint64_t(10 + i), ev)) ev_s.push_back(ev);
+            }
+        }
+    }
+    for (const auto& df : inflight_a) {
+        if (sa.receive(df.data, df.size, 0, 115, ev) && ev.kind == DeliveredEvent::Kind::StreamData) {
             recv_a.insert(recv_a.end(), ev.data, ev.data + ev.size);
         }
-        // Pump auto-ACKs (16 KB threshold) periodically with NO manual send_stream_resume calls.
-        pump_pair(ca, sa, uint64_t(10 + i), ev_s, ev_c);
     }
     assert(recv_a == sent_a);
-    pump_pair(ca, sa, 140, ev_s, ev_c);  // flush final 20 ms auto-ACK
+    for (int step = 0; step < 4; ++step) {
+        while (sa.poll(140, f)) ca.receive(f.data, f.size, f.path, 140, ev);
+        while (ca.poll(140, f)) {
+            if (f.data[0] == static_cast<uint8_t>(FrameType::StreamData)) ++spurious_replays;
+            sa.receive(f.data, f.size, f.path, 140, ev);
+        }
+    }
     assert(ca.stream_tx_acked(1) == 100000);
+    assert(spurious_replays == 0);
+    assert(ca.inflight_ctrl() == 0);
 
     // B1: Tail loss (drop final chunk #3, no later frames) recovers via tail-loss timer.
     Session cb, sb;
@@ -619,10 +647,10 @@ void test_review_items_a_to_d() {
     // Drop the 0-byte FIN-only frame.
     Frame fin_drop{};
     assert(cf.send_stream(3, nullptr, 0, static_cast<uint8_t>(StreamFlag::Fin), 12, fin_drop));
-    // First auto-ACK arrives with fin_acked=0 -> immediately triggers 0-byte FIN replay -> fin_acked=1 -> both sides close & tombstone!
+    // First auto-ACK arrives with fin_acked=0 (does not trigger immediate replay); tail-loss timer replays 0-byte FIN -> fin_acked=1.
     bool saw_fin = false;
     ev_s.clear(); ev_c.clear();
-    pump_pair(cf, sf, 40, ev_s, ev_c);
+    for (uint64_t t = 40; t <= 340; t += 20) pump_pair(cf, sf, t, ev_s, ev_c);
     for (const auto& e : ev_s) {
         if (e.kind == DeliveredEvent::Kind::StreamData && e.id == 3 &&
             (e.flags & static_cast<uint8_t>(StreamFlag::Fin))) {
@@ -630,14 +658,18 @@ void test_review_items_a_to_d() {
         }
     }
     assert(saw_fin);
-    // C: Stream resurrection guard — late duplicate off=0 for closed sid=3 MUST be rejected.
+    assert(cf.active_streams() == 0);
+    // Advance past half_close_timeout_ms so unidirectional RX side releases its slot and tombstones sid=3.
+    while (sf.poll(2500, f)) {}
+    assert(sf.active_streams() == 0);
+    // C: Stream resurrection guard — late duplicate off=0 for closed sid=3 MUST be rejected on both sides.
     Frame dup0{};
     dup0.data[0] = static_cast<uint8_t>(FrameType::StreamData);
     dup0.data[4] = 3;  // sid=3
     dup0.data[15] = 10;
     dup0.size = 26;
-    assert(!sf.receive(dup0.data, dup0.size, 0, 420, ev));
-    assert(!cf.receive(dup0.data, dup0.size, 0, 420, ev));
+    assert(!sf.receive(dup0.data, dup0.size, 0, 2600, ev));
+    assert(!cf.receive(dup0.data, dup0.size, 0, 2600, ev));
 
     // D: Replay pacing caps bursts to 6 chunks per 5 ms even when cwnd_bytes == 0.
     Session cd, sd;
@@ -666,6 +698,150 @@ void test_review_items_a_to_d() {
     assert(replayed == 6);
 }
 
+void test_review_fixes_1_to_5() {
+    uint8_t psk[psk_len]{};
+    uint8_t sid[session_id_len]{};
+    for (unsigned i = 0; i < psk_len; ++i) psk[i] = uint8_t(0x91 + i);
+    for (unsigned i = 0; i < session_id_len; ++i) sid[i] = uint8_t(0xe0 + i);
+    Frame f{};
+    DeliveredEvent ev{};
+
+    // 1) Duplicate data re-ACK on active stream (rate-limited to 50 ms).
+    Session c1, s1;
+    c1.init_auth(psk, sid, false);
+    s1.init_auth(psk, sid, true);
+    assert(c1.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(s1.register_lane(0, LaneKind::H3Udp, 1, 0));
+    uint8_t payload[64]{0x5A};
+    Frame first_chunk{};
+    assert(c1.send_stream(1, payload, sizeof(payload), 0, 10, first_chunk));
+    assert(s1.receive(first_chunk.data, first_chunk.size, 0, 11, ev));
+    // Drop the initial auto-ACK, then resend duplicate chunk.
+    unsigned acks = 0;
+    while (s1.poll(35, f)) {
+        if (f.data[0] == static_cast<uint8_t>(FrameType::StreamAck)) ++acks;
+    }
+    assert(acks == 1);
+    assert(!s1.receive(first_chunk.data, first_chunk.size, 0, 40, ev));
+    acks = 0;
+    while (s1.poll(40, f)) {
+        if (f.data[0] == static_cast<uint8_t>(FrameType::StreamAck)) ++acks;
+    }
+    assert(acks == 1);
+    // Second duplicate within 50 ms is rate-limited.
+    assert(!s1.receive(first_chunk.data, first_chunk.size, 0, 60, ev));
+    acks = 0;
+    while (s1.poll(60, f)) {
+        if (f.data[0] == static_cast<uint8_t>(FrameType::StreamAck)) ++acks;
+    }
+    assert(acks == 0);
+
+    // 2) Lost FIN ACK -> server closes into TIME_WAIT tombstone -> client tail-loss resends FIN -> tombstone re-ACKs without resurrection.
+    Session c2, s2;
+    c2.init_auth(psk, sid, false);
+    s2.init_auth(psk, sid, true);
+    assert(c2.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(s2.register_lane(0, LaneKind::H3Udp, 1, 0));
+    Frame fin_frame{};
+    assert(c2.send_stream(5, payload, sizeof(payload), static_cast<uint8_t>(StreamFlag::Fin), 10, fin_frame));
+    assert(s2.receive(fin_frame.data, fin_frame.size, 0, 11, ev));
+    // Drop server's FIN ACK.
+    unsigned fin_ack_dropped = 0;
+    while (s2.poll(12, f)) {
+        if (f.data[0] == static_cast<uint8_t>(FrameType::StreamAck)) ++fin_ack_dropped;
+    }
+    assert(fin_ack_dropped == 1);
+    // Server releases stream into tombstone after half_close_timeout_ms.
+    while (s2.poll(2100, f)) {}
+    assert(s2.active_streams() == 0);
+    // Client resends duplicate FIN; server MUST re-ACK from tombstone without resurrecting.
+    assert(!s2.receive(fin_frame.data, fin_frame.size, 0, 2200, ev));
+    assert(s2.active_streams() == 0);
+    bool got_tombstone_ack = false;
+    while (s2.poll(2200, f)) {
+        if (f.data[0] == static_cast<uint8_t>(FrameType::StreamAck)) {
+            got_tombstone_ack = true;
+            c2.receive(f.data, f.size, 0, 2205, ev);
+        }
+    }
+    assert(got_tombstone_ack);
+    assert(c2.active_streams() == 0);
+
+    // 3) Tail-loss retry limit: dead peer drops everything -> sender emits Reset and closes stream.
+    Session c3;
+    c3.init_auth(psk, sid, false);
+    assert(c3.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(c3.send_stream(9, payload, sizeof(payload), 0, 0, f));
+    assert(c3.active_streams() == 1);
+    bool saw_reset = false;
+    for (uint64_t t = 50; t <= 20000; t += 50) {
+        while (c3.poll(t, f)) {
+            if (f.data[0] == static_cast<uint8_t>(FrameType::StreamData) &&
+                (f.data[13] & static_cast<uint8_t>(StreamFlag::Reset))) {
+                saw_reset = true;
+            }
+        }
+        if (saw_reset) break;
+    }
+    assert(saw_reset);
+    assert(c3.active_streams() == 0);
+    // Stops retransmitting after Reset.
+    assert(!c3.poll(25000, f));
+
+    // 4) Monotonic tombstone watermark: >64 closed streams + past TTL still rejects sid=1; active sid=81 stays alive.
+    Session c4, s4;
+    c4.init_auth(psk, sid, false);
+    s4.init_auth(psk, sid, true);
+    assert(c4.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(s4.register_lane(0, LaneKind::H3Udp, 1, 0));
+    for (uint32_t id = 1; id <= 80; ++id) {
+        uint64_t t = uint64_t(id) * 10;
+        assert(c4.send_stream(id, payload, 8, static_cast<uint8_t>(StreamFlag::Fin), t, f));
+        assert(s4.receive(f.data, f.size, 0, t, ev));
+        while (s4.poll(t, f)) c4.receive(f.data, f.size, 0, t, ev);
+        while (s4.poll(t + half_close_timeout_ms + 10, f)) {}
+    }
+    assert(s4.active_streams() == 0);
+    assert(c4.active_streams() == 0);
+    // Advance well past tombstone_ttl_ms; sid=1 MUST still be rejected by watermark.
+    uint64_t late_t = 80 * 10 + half_close_timeout_ms + tombstone_ttl_ms + 5000;
+    Frame late_dup{};
+    late_dup.data[0] = static_cast<uint8_t>(FrameType::StreamData);
+    late_dup.data[4] = 1;  // sid=1
+    late_dup.data[15] = 4;
+    late_dup.size = 20;
+    assert(!s4.receive(late_dup.data, late_dup.size, 0, late_t, ev));
+    // Keep sid=81 active while 82..90 close; sid=81 must remain active until closed.
+    assert(c4.send_stream(81, payload, 8, 0, late_t, f));
+    assert(s4.receive(f.data, f.size, 0, late_t, ev));
+    for (uint32_t id = 82; id <= 90; ++id) {
+        uint64_t t = late_t + uint64_t(id - 81) * 10;
+        assert(c4.send_stream(id, payload, 8, static_cast<uint8_t>(StreamFlag::Fin), t, f));
+        assert(s4.receive(f.data, f.size, 0, t, ev));
+        while (s4.poll(t, f)) c4.receive(f.data, f.size, 0, t, ev);
+        while (s4.poll(t + half_close_timeout_ms + 10, f)) {}
+    }
+    assert(s4.active_streams() == 1);
+    assert(c4.active_streams() == 1);
+    assert(s4.stream_rx_offset(81) == 8);
+
+    // 5) Unidirectional RX slot reuse: 20 sequential uni-streams (> max_streams = 16).
+    Session c5, s5;
+    c5.init_auth(psk, sid, false);
+    s5.init_auth(psk, sid, true);
+    assert(c5.register_lane(0, LaneKind::H3Udp, 1, 0));
+    assert(s5.register_lane(0, LaneKind::H3Udp, 1, 0));
+    for (uint32_t id = 200; id < 220; ++id) {
+        uint64_t t = uint64_t(id) * 10;
+        assert(c5.send_stream(id, payload, 16, static_cast<uint8_t>(StreamFlag::Fin), t, f));
+        assert(s5.receive(f.data, f.size, 0, t, ev));
+        while (s5.poll(t, f)) c5.receive(f.data, f.size, 0, t, ev);
+        while (s5.poll(t + half_close_timeout_ms + 10, f)) {}
+    }
+    assert(s5.active_streams() == 0);
+    assert(c5.active_streams() == 0);
+}
+
 int main() {
     static_assert(sizeof(Session) <= 4096, "Session must stay stack-safe on 1MB Windows stacks");
     test_crypto_vectors();
@@ -676,6 +852,7 @@ int main() {
     test_udp_and_l3_fragmentation();
     test_review_defects_1_to_6();
     test_review_items_a_to_d();
+    test_review_fixes_1_to_5();
     std::printf("l3ap/2 core OK (sizeof(Session)=%zu)\n", sizeof(Session));
     return 0;
 }

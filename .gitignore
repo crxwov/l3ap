@@ -17,3 +17,5 @@ lab/recovered.svg
 
 lab/tls-audit/*.pem
 lab/tls-audit/tmp*/
+build/
+FACTORY_BOARD.md

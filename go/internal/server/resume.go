@@ -1,0 +1,248 @@
+package server
+
+import (
+	"encoding/binary"
+	"encoding/hex"
+	"io"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+)
+
+const (
+	resumeRingSize = 256 * 1024
+	resumeTTL      = 15 * time.Second
+)
+
+// resumeBuffer keeps a sliding 64 KB tail of a resumable downstream flow so a
+// stalled or dropped h3 stream can resume on warm h2 at exact byte offset.
+type resumeBuffer struct {
+	mu      sync.Mutex
+	cond    *sync.Cond
+	buf     [resumeRingSize]byte
+	baseOff int64
+	endOff  int64
+	done    bool
+	doneAt  time.Time
+}
+
+func newResumeBuffer() *resumeBuffer {
+	rb := &resumeBuffer{}
+	rb.cond = sync.NewCond(&rb.mu)
+	return rb
+}
+
+func (rb *resumeBuffer) appendBytes(p []byte) {
+	rb.mu.Lock()
+	for _, b := range p {
+		rb.buf[rb.endOff%resumeRingSize] = b
+		rb.endOff++
+		if rb.endOff-rb.baseOff > resumeRingSize {
+			rb.baseOff = rb.endOff - resumeRingSize
+		}
+	}
+	rb.cond.Broadcast()
+	rb.mu.Unlock()
+}
+
+func (rb *resumeBuffer) finish() {
+	rb.mu.Lock()
+	rb.done = true
+	rb.doneAt = time.Now()
+	rb.cond.Broadcast()
+	rb.mu.Unlock()
+}
+
+// readFrom copies all bytes starting at offset until EOF (done) or client disconnect.
+func (rb *resumeBuffer) streamFrom(offset int64, w http.ResponseWriter, fl http.Flusher) {
+	cur := offset
+	tmp := make([]byte, 32*1024)
+	for {
+		rb.mu.Lock()
+		for cur >= rb.endOff && !rb.done {
+			rb.cond.Wait()
+		}
+		if cur < rb.baseOff {
+			rb.mu.Unlock()
+			return
+		}
+		if cur >= rb.endOff && rb.done {
+			rb.mu.Unlock()
+			return
+		}
+		avail := int(rb.endOff - cur)
+		if avail > len(tmp) {
+			avail = len(tmp)
+		}
+		for i := 0; i < avail; i++ {
+			tmp[i] = rb.buf[(cur+int64(i))%resumeRingSize]
+		}
+		cur += int64(avail)
+		rb.mu.Unlock()
+
+		if _, err := w.Write(tmp[:avail]); err != nil {
+			return
+		}
+		if fl != nil {
+			fl.Flush()
+		}
+	}
+}
+
+func (s *Server) getOrCreateResume(id string) *resumeBuffer {
+	s.resumeMu.Lock()
+	defer s.resumeMu.Unlock()
+	if s.resumeMap == nil {
+		s.resumeMap = make(map[string]*resumeBuffer)
+	}
+	now := time.Now()
+	for k, v := range s.resumeMap {
+		v.mu.Lock()
+		expired := v.done && now.Sub(v.doneAt) > resumeTTL
+		v.mu.Unlock()
+		if expired {
+			delete(s.resumeMap, k)
+		}
+	}
+	if rb, ok := s.resumeMap[id]; ok {
+		return rb
+	}
+	rb := newResumeBuffer()
+	s.resumeMap[id] = rb
+	return rb
+}
+
+func (s *Server) lookupResume(id string) (*resumeBuffer, bool) {
+	s.resumeMu.Lock()
+	defer s.resumeMu.Unlock()
+	rb, ok := s.resumeMap[id]
+	return rb, ok
+}
+
+func (s *Server) handleDownloadResumable(w http.ResponseWriter, r *http.Request) {
+	var hdr [24]byte // [stream_id:16][totalBytes:8 BE]
+	if _, err := io.ReadFull(r.Body, hdr[:]); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	id := hex.EncodeToString(hdr[0:16])
+	total := binary.BigEndian.Uint64(hdr[16:24])
+	if total > MaxDownloadBytes {
+		total = MaxDownloadBytes
+	}
+
+	rb := s.getOrCreateResume(id)
+	// Produce deterministic data into the ring buffer independently of initial writer health
+	// so a second lane (h2) can resume smoothly even if the first lane (h3) stalls.
+	go func() {
+		defer rb.finish()
+		var sent uint64
+		for sent < total {
+			chunk := uint64(16 * 1024)
+			if rem := total - sent; rem < chunk {
+				chunk = rem
+			}
+			off := int(sent % uint64(len(s.randBuf)/2))
+			rb.appendBytes(s.randBuf[off : off+int(chunk)])
+			sent += chunk
+		}
+	}()
+
+	fl, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(http.StatusOK)
+	if fl != nil {
+		fl.Flush()
+	}
+	rb.streamFrom(0, w, fl)
+}
+
+func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
+	var hdr [24]byte // [stream_id:16][rxOffset:8 BE]
+	if _, err := io.ReadFull(r.Body, hdr[:]); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	id := hex.EncodeToString(hdr[0:16])
+	offset := int64(binary.BigEndian.Uint64(hdr[16:24]))
+	rb, ok := s.lookupResume(id)
+	if !ok {
+		http.Error(w, "unknown stream", http.StatusNotFound)
+		return
+	}
+
+	fl, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(http.StatusOK)
+	if fl != nil {
+		fl.Flush()
+	}
+	rb.streamFrom(offset, w, fl)
+}
+
+func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request) {
+	fl, _ := w.(http.Flusher)
+	var sid [16]byte
+	if _, err := io.ReadFull(r.Body, sid[:]); err != nil {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte{0x01})
+		if fl != nil {
+			fl.Flush()
+		}
+		return
+	}
+	target, err := readTargetAddr(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte{0x01})
+		if fl != nil {
+			fl.Flush()
+		}
+		return
+	}
+	conn, err := net.DialTimeout("tcp", target, 10*time.Second)
+	if err != nil {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte{0x02})
+		if fl != nil {
+			fl.Flush()
+		}
+		return
+	}
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+	}
+
+	id := hex.EncodeToString(sid[:])
+	rb := s.getOrCreateResume(id)
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte{0x00})
+	if fl != nil {
+		fl.Flush()
+	}
+
+	go func() {
+		_, _ = io.Copy(conn, r.Body)
+		if tc, ok := conn.(*net.TCPConn); ok {
+			_ = tc.CloseWrite()
+		}
+	}()
+	go func() {
+		defer conn.Close()
+		defer rb.finish()
+		buf := make([]byte, 32*1024)
+		for {
+			n, rerr := conn.Read(buf)
+			if n > 0 {
+				rb.appendBytes(buf[:n])
+			}
+			if rerr != nil {
+				return
+			}
+		}
+	}()
+	rb.streamFrom(0, w, fl)
+}
