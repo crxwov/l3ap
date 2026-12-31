@@ -508,11 +508,23 @@ func (c *Client) httpClientFor(lane uint8) *http.Client {
 	return c.h3Client
 }
 
+func noRedirectClient(client *http.Client) *http.Client {
+	copy := *client
+	copy.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return &copy
+}
+
 func (c *Client) OpenStream(ctx context.Context, lane uint8, body io.Reader) (*http.Response, error) {
 	return c.openStream(ctx, ctx, lane, body, true)
 }
 
 func (c *Client) openStream(ctx, healthCtx context.Context, lane uint8, body io.Reader, markOK bool) (*http.Response, error) {
+	return c.openStreamWithHeaders(ctx, healthCtx, lane, body, nil, false, markOK)
+}
+
+func (c *Client) openStreamWithHeaders(ctx, healthCtx context.Context, lane uint8, body io.Reader, headers http.Header, noRedirects, markOK bool) (*http.Response, error) {
 	cookie, release, err := c.issueTrackedCookie(ctx, lane)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -530,7 +542,16 @@ func (c *Client) openStream(ctx, healthCtx context.Context, lane uint8, body io.
 	req.Header.Set("Cookie", cookie)
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Cache-Control", "no-store")
-	resp, err := c.httpClientFor(lane).Do(req)
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	httpClient := c.httpClientFor(lane)
+	if noRedirects {
+		httpClient = noRedirectClient(httpClient)
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		c.markLaneFailedUnlessCanceled(ctx, lane, false)
 		return nil, err
@@ -698,6 +719,10 @@ func (c *Client) DialUDP(ctx context.Context) (*TunnelStream, error) {
 // writes initHeader without closing the request body, and returns the 200
 // response plus the live PipeWriter for subsequent upstream writes.
 func (c *Client) OpenBidirectional(ctx context.Context, lane uint8, initHeader []byte) (*http.Response, *io.PipeWriter, error) {
+	return c.openBidirectional(ctx, lane, initHeader, nil, false)
+}
+
+func (c *Client) openBidirectional(ctx context.Context, lane uint8, initHeader []byte, headers http.Header, noRedirects bool) (*http.Response, *io.PipeWriter, error) {
 	cookie, release, err := c.issueTrackedCookie(ctx, lane)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -718,6 +743,11 @@ func (c *Client) OpenBidirectional(ctx context.Context, lane uint8, initHeader [
 	req.Header.Set("Cookie", cookie)
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Cache-Control", "no-store")
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
 
 	// Write the mode header in a goroutine so Do() can read it while sending headers.
 	go func() {
@@ -726,7 +756,11 @@ func (c *Client) OpenBidirectional(ctx context.Context, lane uint8, initHeader [
 		}
 	}()
 
-	resp, err := c.httpClientFor(lane).Do(req)
+	httpClient := c.httpClientFor(lane)
+	if noRedirects {
+		httpClient = noRedirectClient(httpClient)
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		_ = pw.Close()
 		_ = pr.Close()
