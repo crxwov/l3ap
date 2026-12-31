@@ -58,3 +58,17 @@ Architecture pivoted from standalone custom UDP/Chrome-mimicry toward a carrier-
 - [ ] Run native Split-L4 over `h3`/`h2` `STREAM` with nested TLS 1.3 and realistic timing traces in the privacy lab.
 - [ ] Integrate client-side TCP termination (`lwIP`/`smoltcp`) over OS TUN/VpnService/Wintun and replace `aioquic` with a native C++/Chromium (`Cronet`/`net/`) carrier.
 - [ ] Run live field A/B benchmark on an externally reachable test port against `CONNECT-IP`, `TrustTunnel`, and `VLESS+REALITY` across Russian fixed and LTE ISPs (handshake, >32 KB bulk, full session, active scan).
+
+## Factory worker batch
+
+- [ ] Evaluate isolated QUIC congestion control and record constraints.
+- [ ] Audit carrier and fix verified defects with regression tests.
+- [ ] Prepare matched Hysteria 2 comparison and document Android integration findings.
+- [ ] Verify combined changes and hand off to Director.
+
+## Director wave 2
+
+- [ ] Align C++ auth replay and decoding behavior with Go, with regression tests.
+- [ ] Review Go resume, UDP and SOCKS5 resource and malformed-input handling.
+- [ ] Document minimal Android service wiring in the existing integration area.
+- [ ] Verify and hand off a stable snapshot; record unresolved split buffering risk.
