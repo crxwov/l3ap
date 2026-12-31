@@ -163,8 +163,9 @@ def http_request(
     method: str,
     path: str,
     body_bytes: int = 0,
+    timeout_sec: float = 10.0,
 ) -> int:
-    sock = socks_connect(proxy, target)
+    sock = socks_connect(proxy, target, timeout=timeout_sec)
     response: http.client.HTTPResponse | None = None
     try:
         headers = [f"{method} {path} HTTP/1.1", f"Host: {target[0]}:{target[1]}", "Connection: close"]
@@ -212,9 +213,15 @@ def percentile(values: list[float], percentile_value: float) -> float:
     return ordered[min(index, len(ordered) - 1)]
 
 
-def one_download(proxy: tuple[str, int], target: tuple[str, int], count: int) -> tuple[float, int]:
+def latency_p95_equals_max(sample_count: int) -> bool:
+    return sample_count > 0 and math.ceil(0.95 * sample_count) == sample_count
+
+
+def one_download(
+    proxy: tuple[str, int], target: tuple[str, int], count: int, timeout_sec: float = 10.0,
+) -> tuple[float, int]:
     started = time.perf_counter()
-    received = http_request(proxy, target, "GET", f"/download?bytes={count}")
+    received = http_request(proxy, target, "GET", f"/download?bytes={count}", timeout_sec=timeout_sec)
     elapsed = max(time.perf_counter() - started, 1e-9)
     return (received * 8 / elapsed / 1_000_000, received)
 
@@ -227,29 +234,30 @@ def run_workloads(
     upload_bytes: int,
     streams: int,
     warmup_bytes: int,
+    timeout_sec: float = 10.0,
 ) -> dict[str, float | int]:
     if download_bytes % streams:
         raise ValueError("download size must divide evenly across streams")
-    one_download(proxy, target, warmup_bytes)
-    http_request(proxy, target, "POST", "/upload", warmup_bytes)
+    one_download(proxy, target, warmup_bytes, timeout_sec)
+    http_request(proxy, target, "POST", "/upload", warmup_bytes, timeout_sec)
 
     latency_samples: list[float] = []
     for _ in range(latency_requests):
         started = time.perf_counter()
-        http_request(proxy, target, "GET", "/latency")
+        http_request(proxy, target, "GET", "/latency", timeout_sec=timeout_sec)
         latency_samples.append((time.perf_counter() - started) * 1000)
 
-    down_mbps, down_bytes = one_download(proxy, target, download_bytes)
+    down_mbps, down_bytes = one_download(proxy, target, download_bytes, timeout_sec)
 
     upload_started = time.perf_counter()
-    up_bytes = http_request(proxy, target, "POST", "/upload", upload_bytes)
+    up_bytes = http_request(proxy, target, "POST", "/upload", upload_bytes, timeout_sec)
     upload_elapsed = max(time.perf_counter() - upload_started, 1e-9)
     up_mbps = up_bytes * 8 / upload_elapsed / 1_000_000
 
     each_stream = download_bytes // streams
     multi_started = time.perf_counter()
     with concurrent.futures.ThreadPoolExecutor(max_workers=streams) as pool:
-        multi_results = list(pool.map(lambda _: one_download(proxy, target, each_stream), range(streams)))
+        multi_results = list(pool.map(lambda _: one_download(proxy, target, each_stream, timeout_sec), range(streams)))
     multi_elapsed = max(time.perf_counter() - multi_started, 1e-9)
     multi_bytes = sum(item[1] for item in multi_results)
     if multi_bytes != download_bytes:
@@ -265,6 +273,27 @@ def run_workloads(
         "multistream_mbps": round(multi_bytes * 8 / multi_elapsed / 1_000_000, 3),
         "multistream_bytes": multi_bytes,
     }
+
+
+def summarize_samples(
+    rows: list[dict[str, object]], loss_pct: float, metric_names: tuple[str, ...],
+) -> dict[str, dict[str, object]]:
+    by_transport: dict[str, dict[str, object]] = {}
+    for arm in ("l3ap2", "hysteria2"):
+        attempts = [row for row in rows if row.get("loss_pct") == loss_pct and row.get("transport") == arm]
+        successful = [row for row in attempts if row.get("status") == "ok" and isinstance(row.get("metrics"), dict)]
+        medians = {
+            metric: round(statistics.median(float(row["metrics"][metric]) for row in successful), 3)
+            if successful else None
+            for metric in metric_names
+        }
+        by_transport[arm] = {
+            "attempts": len(attempts),
+            "successes": len(successful),
+            "failures": len(attempts) - len(successful),
+            **medians,
+        }
+    return by_transport
 
 
 class DirectSocksHandler(socketserver.StreamRequestHandler):
@@ -323,13 +352,26 @@ def self_test() -> None:
         metrics = run_workloads(
             ("127.0.0.1", socks.server_address[1]), target,
             latency_requests=3, download_bytes=128 * 1024, upload_bytes=64 * 1024,
-            streams=2, warmup_bytes=8 * 1024,
+            streams=2, warmup_bytes=8 * 1024, timeout_sec=5,
         )
         assert metrics["download_bytes"] == 128 * 1024
         assert metrics["upload_bytes"] == 64 * 1024
         assert metrics["multistream_bytes"] == 128 * 1024
         assert float(metrics["download_mbps"]) > 0
         assert float(metrics["latency_p95_ms"]) >= float(metrics["latency_p50_ms"])
+        assert latency_p95_equals_max(12)
+        assert not latency_p95_equals_max(20)
+        assert parse_args(["--timeout-sec", "600"]).timeout_sec == 600
+        summary = summarize_samples([
+            {"loss_pct": 0.0, "transport": "l3ap2", "status": "ok", "metrics": {"download_mbps": 10.0}},
+            {"loss_pct": 0.0, "transport": "l3ap2", "status": "error"},
+            {"loss_pct": 0.0, "transport": "hysteria2", "status": "ok", "metrics": {"download_mbps": 20.0}},
+        ], 0.0, ("download_mbps",))
+        assert summary["l3ap2"]["attempts"] == 2
+        assert summary["l3ap2"]["successes"] == 1
+        assert summary["l3ap2"]["failures"] == 1
+        assert summary["l3ap2"]["download_mbps"] == 10.0
+        assert summary["hysteria2"]["attempts"] == 1
         assert result_exit_code({"samples": [{"status": "ok"}, {"status": "ok"}]}) == 0
         assert result_exit_code({"samples": [{"status": "error"}, {"status": "error"}]}) == 1
         assert result_exit_code({"samples": []}) == 1
@@ -338,7 +380,7 @@ def self_test() -> None:
         socks.server_close()
         origin.shutdown()
         origin.server_close()
-    print("self-test: localhost SOCKS, shared workloads, byte counts, error exit code, and summary metrics passed")
+    print("self-test: localhost workload, timeout, sample counts, p95 labeling, and error exit code passed")
 
 
 def parse_losses(raw: str) -> list[float]:
@@ -364,6 +406,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--upload-mib", type=int, default=4)
     parser.add_argument("--streams", type=int, default=4)
     parser.add_argument("--warmup-kib", type=int, default=256)
+    parser.add_argument("--timeout-sec", type=int, default=900,
+                        help="per-arm wall-clock budget and socket operation timeout (60..7200 seconds)")
     parser.add_argument("--json-out", type=Path, help="write result JSON here instead of stdout")
     parser.add_argument("--self-test", action="store_true", help="run a localhost-only workload check")
     return parser.parse_args(argv)
@@ -520,16 +564,16 @@ class SampleFailure(Exception):
 
 
 def workload_worker(argv: list[str]) -> int:
-    if len(argv) != 9:
+    if len(argv) != 10:
         print(json.dumps({"status": "error", "error_type": "InvalidWorkerArguments"}))
         return 2
     proxy = (argv[0], int(argv[1]))
     target = (argv[2], int(argv[3]))
-    latency_requests, download_bytes, upload_bytes, streams, warmup_bytes = map(int, argv[4:])
-    deadline = time.monotonic() + 20
+    latency_requests, download_bytes, upload_bytes, streams, warmup_bytes, timeout_sec = map(int, argv[4:])
+    deadline = time.monotonic() + min(timeout_sec, 60)
     while True:
         try:
-            http_request(proxy, target, "GET", "/latency")
+            http_request(proxy, target, "GET", "/latency", timeout_sec=timeout_sec)
             break
         except Exception as exc:
             if time.monotonic() >= deadline:
@@ -537,7 +581,8 @@ def workload_worker(argv: list[str]) -> int:
                 return 1
             time.sleep(0.1)
     try:
-        metrics = run_workloads(proxy, target, latency_requests, download_bytes, upload_bytes, streams, warmup_bytes)
+        metrics = run_workloads(proxy, target, latency_requests, download_bytes, upload_bytes,
+                                streams, warmup_bytes, timeout_sec)
     except Exception as exc:
         print(json.dumps({"status": "error", "error_type": type(exc).__name__}))
         return 1
@@ -554,16 +599,17 @@ def run_workload_in_namespace(
     upload_bytes: int,
     streams: int,
     warmup_bytes: int,
+    timeout_sec: int,
 ) -> dict[str, float | int]:
     command = namespaces.exec(
         namespaces.client_ns,
         [sys.executable, str(Path(__file__).resolve()), "--workload-worker",
          proxy[0], str(proxy[1]), target[0], str(target[1]), str(latency_requests),
-         str(download_bytes), str(upload_bytes), str(streams), str(warmup_bytes)],
+         str(download_bytes), str(upload_bytes), str(streams), str(warmup_bytes), str(timeout_sec)],
     )
     try:
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                env=minimal_env(), check=False, timeout=180, text=True)
+                                env=minimal_env(), check=False, timeout=timeout_sec, text=True)
     except subprocess.TimeoutExpired as exc:
         raise SampleFailure("TimeoutError") from exc
     try:
@@ -600,6 +646,8 @@ def run_local_benchmark(args: argparse.Namespace) -> dict[str, object]:
         raise RuntimeError("streams must be 1..16 and divide the download byte count")
     if args.warmup_kib < 1 or args.warmup_kib > 4096:
         raise RuntimeError("warmup-kib must be in the range 1..4096")
+    if args.timeout_sec < 60 or args.timeout_sec > 7200:
+        raise RuntimeError("timeout-sec must be in the range 60..7200")
 
     ip = shutil.which("ip")
     tc = shutil.which("tc")
@@ -712,7 +760,7 @@ def run_local_benchmark(args: argparse.Namespace) -> dict[str, object]:
                             stage = "workloads"
                             metrics = run_workload_in_namespace(
                                 namespaces, proxy, target, args.latency_requests, download_bytes,
-                                upload_bytes, args.streams, warmup_bytes,
+                                upload_bytes, args.streams, warmup_bytes, args.timeout_sec,
                             )
                             rows.append({
                                 "loss_pct": loss_pct,
@@ -739,14 +787,7 @@ def run_local_benchmark(args: argparse.Namespace) -> dict[str, object]:
             summary: dict[str, object] = {}
             metric_names = ("latency_p50_ms", "latency_p95_ms", "download_mbps", "upload_mbps", "multistream_mbps")
             for loss_pct in args.loss_pct:
-                by_transport: dict[str, object] = {}
-                for arm in ("l3ap2", "hysteria2"):
-                    selected = [row for row in rows if row["loss_pct"] == loss_pct and row["transport"] == arm and row["status"] == "ok"]
-                    by_transport[arm] = {
-                        metric: round(statistics.median(float(row["metrics"][metric]) for row in selected), 3)
-                        for metric in metric_names
-                    } if selected else None
-                summary[f"{loss_pct:g}%"] = by_transport
+                summary[f"{loss_pct:g}%"] = summarize_samples(rows, loss_pct, metric_names)
             return {
                 "method": "same local HTTP origin through two SOCKS5 clients; H3/UDP for both; balanced sequential A/B",
                 "settings": {
@@ -758,6 +799,9 @@ def run_local_benchmark(args: argparse.Namespace) -> dict[str, object]:
                     "multistream_total_bytes": download_bytes,
                     "streams": args.streams,
                     "warmup_bytes_each_direction": warmup_bytes,
+                    "timeout_sec_per_sample_and_socket_operation": args.timeout_sec,
+                    "latency_p95_method": "nearest-rank",
+                    "latency_p95_equals_max": latency_p95_equals_max(args.latency_requests),
                 },
                 "summary_median": summary,
                 "samples": rows,
@@ -766,6 +810,9 @@ def run_local_benchmark(args: argparse.Namespace) -> dict[str, object]:
                     "netem loss is applied symmetrically only to the client/server veth pair",
                     "metrics are application payload throughput; protocol wire overhead is not measured",
                     "this compares product defaults and does not isolate congestion-control or pacing differences",
+                    "summary medians use successful samples only; compare attempts and successes before interpretation",
+                    "latency p95 uses nearest-rank; with fewer than 20 requests it equals the maximum observed sample",
+                    "client startup and protocol authentication happen before the measured workload",
                 ],
             }
     finally:
