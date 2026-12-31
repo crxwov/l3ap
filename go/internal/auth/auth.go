@@ -118,14 +118,14 @@ func (k *KeyRing) OpenCookieValue(b64 string) (BindToken, [TokenTagLen]byte, boo
 			decoded = true
 		}
 	}
-	// Always evaluate HMAC over a fixed-size buffer to keep rejection timing uniform.
+	// Evaluate both HMACs over fixed-size inputs before rejecting a cookie.
 	mac := hmacSum(k.tokenKey[:], bin[:TokenNonceLen+TokenPlainLen])
 	macOK := hmac.Equal(mac[:TokenTagLen], bin[TokenNonceLen+TokenPlainLen:])
+	stream := hmacSum(k.maskKey[:], bin[:TokenNonceLen])
 	if !decoded || !macOK {
 		return BindToken{}, tag, false
 	}
 
-	stream := hmacSum(k.maskKey[:], bin[:TokenNonceLen])
 	var plain [TokenPlainLen]byte
 	for i := 0; i < TokenPlainLen; i++ {
 		plain[i] = bin[TokenNonceLen+i] ^ stream[i]

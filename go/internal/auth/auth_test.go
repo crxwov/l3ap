@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/binary"
 	"strings"
 	"testing"
@@ -46,6 +47,40 @@ func TestRoundTripAndCookieFormat(t *testing.T) {
 	tampered := val[:len(val)-1] + string(map[bool]byte{true: 'A', false: 'B'}[val[len(val)-1] != 'A'])
 	if _, _, ok := kr.OpenCookieValue(tampered); ok {
 		t.Fatal("expected tampered cookie to fail")
+	}
+}
+
+func TestOpenCookieValueRejectsMalformedInputsWithoutReturningData(t *testing.T) {
+	kr, err := NewKeyRing(testPSK(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := BindToken{Lane: 2, Epoch: 7, TsSec: 1700000000}
+	token.Nonce[0] = 1
+	token.SessionID[0] = 2
+	valid := kr.IssueCookieValue(token)
+	if got, _, ok := kr.OpenCookieValue(valid); !ok || got != token {
+		t.Fatal("valid cookie did not round-trip")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw[len(raw)-1] ^= 1
+	invalid := map[string]string{
+		"empty":          "",
+		"short":          valid[:len(valid)-1],
+		"padded":         valid + "=",
+		"invalid base64": strings.Repeat("!", TokenB64Len),
+		"invalid tag":    base64.RawURLEncoding.EncodeToString(raw),
+	}
+	for name, value := range invalid {
+		t.Run(name, func(t *testing.T) {
+			got, tag, ok := kr.OpenCookieValue(value)
+			if ok || got != (BindToken{}) || tag != ([TokenTagLen]byte{}) {
+				t.Fatal("invalid cookie returned authentication data")
+			}
+		})
 	}
 }
 
