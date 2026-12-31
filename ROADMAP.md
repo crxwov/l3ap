@@ -72,7 +72,7 @@ Architecture pivoted from standalone custom UDP/Chrome-mimicry toward a carrier-
 - [x] Review Go resume, UDP and SOCKS5 resource and malformed-input handling.
 - [x] Document minimal Android service wiring in the existing integration area.
 - [x] Bound split buffering and verify the combined changes before handoff.
-- [ ] Resolve the resumable TCP ring retention limit: unread bytes can be evicted; unconditional lossless resumption requires client-consumed acknowledgments and backpressure or a bounded spool.
+- [x] Add client-consumed ACKs and bounded ring backpressure for negotiated downstream resume; legacy sessions remain best effort, and upstream writes are not replayed.
 
 ## Wave 3 worker batch
 
@@ -84,7 +84,7 @@ Architecture pivoted from standalone custom UDP/Chrome-mimicry toward a carrier-
 ## Wave 4 worker batch
 
 - [x] Correct resume guarantees in documentation and review acknowledgment-based backpressure.
-- [ ] Implement negotiated acknowledgments and bounded backpressure for lossless downstream resume.
+- [x] Implement negotiated acknowledgments and bounded backpressure for downstream resume; legacy remains best effort and upstream writes are not replayed.
 - [ ] Address remaining client lifecycle and resume bugs with focused tests.
 - [x] Add live UDP relay verification to the Go benchmark.
 - [ ] Handoff remaining C++ and transport risks to Director.
@@ -92,6 +92,6 @@ Architecture pivoted from standalone custom UDP/Chrome-mimicry toward a carrier-
 ## Wave 5 worker batch
 
 - [x] Record safe probe failure classifications.
-- [ ] Add negotiated, bounded server-side downstream ACK backpressure while preserving legacy resume.
-- [ ] Add client capability negotiation and coalesced consumed-byte acknowledgments.
-- [ ] Verify compatibility and wakeup behavior; retain the bidirectional resume limitation in documentation.
+- [x] Add negotiated, bounded server-side downstream ACK backpressure while preserving legacy resume.
+- [x] Add client capability negotiation and coalesced consumed-byte acknowledgments.
+- [x] Verify compatibility and wakeup behavior; retain the bidirectional resume limitation in documentation.
