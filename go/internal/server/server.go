@@ -37,6 +37,11 @@ const (
 	ModeDownloadResumable = 0x06
 	ModeResume            = 0x07
 	ModeTCPProxyResumable = 0x08
+	ModeResumeAck         = 0x0A // App-level ACK, distinct from the l3ap/2 StreamAck frame.
+
+	ResumeAckHeader  = "L3AP-Resume-Ack"
+	ResumeAckVersion = "v1"
+	ResumeAckLegacy  = "legacy"
 
 	AddrIPv4   = 0x01
 	AddrDomain = 0x03
@@ -102,6 +107,7 @@ type Server struct {
 	splitPendingChunks int
 	resumeMu           sync.Mutex
 	resumeMap          map[string]*resumeBuffer
+	resumeClosed       bool
 }
 
 func New(cfg Config, cert tls.Certificate) (*Server, error) {
@@ -310,6 +316,7 @@ func (s *Server) Close() error {
 	s.mu.Lock()
 	s.shutdown = true
 	s.mu.Unlock()
+	s.abortResumeSessions()
 
 	var err1, err2 error
 	if s.h2Srv != nil {
@@ -328,6 +335,19 @@ func (s *Server) Close() error {
 		return err1
 	}
 	return err2
+}
+
+func (s *Server) abortResumeSessions() {
+	s.resumeMu.Lock()
+	s.resumeClosed = true
+	sessions := make([]*resumeBuffer, 0, len(s.resumeMap))
+	for _, rb := range s.resumeMap {
+		sessions = append(sessions, rb)
+	}
+	s.resumeMu.Unlock()
+	for _, rb := range sessions {
+		rb.abortNow()
+	}
 }
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
@@ -370,6 +390,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.handleDownloadResumable(w, r)
 	case ModeResume:
 		s.handleResume(w, r)
+	case ModeResumeAck:
+		s.handleResumeAck(w, r)
 	case ModeTCPProxyResumable:
 		s.handleTCPProxyResumable(w, r)
 	default:
