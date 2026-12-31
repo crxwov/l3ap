@@ -67,6 +67,7 @@ type Client struct {
 	h2Client  *http.Client
 	mu           sync.Mutex
 	lanes        [3]laneState
+	splitAuth    splitAuthWindow
 	preferred    atomic.Uint32
 	activeTier   atomic.Uint32
 	hopper       *frag.PortHopper
@@ -299,7 +300,15 @@ func (c *Client) StartMonitor(ctx context.Context, interval time.Duration) {
 	}()
 }
 
+// IssueCookie returns a low-level cookie; callers must send it promptly because
+// only split requests made by Client are tracked until response headers arrive.
 func (c *Client) IssueCookie(lane uint8) (string, error) {
+	if lane == LaneSplit {
+		c.splitAuth.mu.Lock()
+		defer c.splitAuth.mu.Unlock()
+		cookie, _, err := c.nextSplitCookieLocked()
+		return cookie, err
+	}
 	epoch := c.lanes[lane].epoch.Add(1)
 	return c.keys.IssueCookieHeader(c.sessionID, lane, epoch, uint32(time.Now().Unix()))
 }

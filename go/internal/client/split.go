@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,7 +21,89 @@ const (
 	splitMaxChunk   = 44 * 1024
 	splitMaxFlights = 6
 	splitSeqWindow  = 16
+	splitEpochLimit = 64 // Must match the server's sliding epoch window.
 )
+
+var (
+	errSplitEpochWindowFull = errors.New("split authentication window is full")
+	errSplitEpochExhausted  = errors.New("split authentication epoch exhausted; create a new client")
+)
+
+type splitAuthWindow struct {
+	mu      sync.Mutex
+	pending map[uint32]struct{}
+	wake    chan struct{}
+}
+
+// nextSplitCookieLocked requires splitAuth.mu; all split epoch issuance uses it.
+func (c *Client) nextSplitCookieLocked() (string, uint32, error) {
+	current := c.lanes[LaneSplit].epoch.Load()
+	if current == ^uint32(0) {
+		return "", 0, errSplitEpochExhausted
+	}
+	next := current + 1
+	for epoch := range c.splitAuth.pending {
+		if next-epoch >= splitEpochLimit {
+			return "", 0, errSplitEpochWindowFull
+		}
+	}
+	epoch := c.lanes[LaneSplit].epoch.Add(1)
+	cookie, err := c.keys.IssueCookieHeader(c.sessionID, LaneSplit, epoch, uint32(time.Now().Unix()))
+	return cookie, epoch, err
+}
+
+func (c *Client) issueTrackedSplitCookie(ctx context.Context) (string, func(), error) {
+	w := &c.splitAuth
+	for {
+		w.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			w.mu.Unlock()
+			return "", nil, err
+		}
+		cookie, epoch, err := c.nextSplitCookieLocked()
+		if err == nil {
+			if w.pending == nil {
+				w.pending = make(map[uint32]struct{})
+			}
+			w.pending[epoch] = struct{}{}
+			w.mu.Unlock()
+			return cookie, func() {
+				w.mu.Lock()
+				delete(w.pending, epoch)
+				if w.wake != nil {
+					close(w.wake)
+					w.wake = nil
+				}
+				w.mu.Unlock()
+			}, nil
+		}
+		if err != errSplitEpochWindowFull {
+			w.mu.Unlock()
+			return "", nil, err
+		}
+		if w.wake == nil {
+			w.wake = make(chan struct{})
+		}
+		wake := w.wake
+		w.mu.Unlock()
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			return "", nil, ctx.Err()
+		}
+	}
+}
+
+func (c *Client) doSplit(req *http.Request) (*http.Response, bool, error) {
+	cookie, release, err := c.issueTrackedSplitCookie(req.Context())
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
+	req.Header.Set("Cookie", cookie)
+	resp, err := c.h2Client.Do(req)
+	return resp, true, err
+}
 
 type splitWriteError struct {
 	err error
@@ -47,10 +130,6 @@ func (sw *splitWriter) postChunk(seq uint32, data []byte, isFin bool) error {
 	for {
 		// A failed admission consumes its authentication cookie, so every retry
 		// must use a newly issued cookie while preserving the original sequence.
-		cookie, err := sw.cli.IssueCookie(LaneSplit)
-		if err != nil {
-			return err
-		}
 		u := fmt.Sprintf("%s?s=%s&seq=%d", sw.cli.url, sw.id, seq)
 		if isFin {
 			u += "&fin=1"
@@ -61,10 +140,9 @@ func (sw *splitWriter) postChunk(seq uint32, data []byte, isFin bool) error {
 		}
 		req.Host = sw.cli.cfg.ServerName
 		frag.ApplyChromeHeaders(req, sw.cli.cfg.ServerName)
-		req.Header.Set("Cookie", cookie)
 		req.Header.Set("Content-Type", "application/octet-stream")
 		req.Header.Set("Cache-Control", "no-store")
-		resp, err := sw.cli.h2Client.Do(req)
+		resp, _, err := sw.cli.doSplit(req)
 		if err != nil {
 			return err
 		}
@@ -241,10 +319,6 @@ func (c *Client) OpenSplit(ctx context.Context, initHeader []byte) (io.ReadClose
 		sw.markAcknowledged(seq)
 	}
 
-	cookie, err := c.IssueCookie(LaneSplit)
-	if err != nil {
-		return nil, nil, err
-	}
 	u := fmt.Sprintf("%s?s=%s", c.url, id)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
@@ -252,12 +326,11 @@ func (c *Client) OpenSplit(ctx context.Context, initHeader []byte) (io.ReadClose
 	}
 	req.Host = c.cfg.ServerName
 	frag.ApplyChromeHeaders(req, c.cfg.ServerName)
-	req.Header.Set("Cookie", cookie)
 	req.Header.Set("Cache-Control", "no-store")
 
-	resp, err := c.h2Client.Do(req)
+	resp, attempted, err := c.doSplit(req)
 	if err != nil {
-		if ctx.Err() != context.Canceled {
+		if attempted && ctx.Err() != context.Canceled {
 			c.MarkLaneFailed(LaneSplit, false)
 		}
 		return nil, nil, err

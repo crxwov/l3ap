@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -242,5 +243,139 @@ func TestOpenSplitCanceledNonOKDoesNotMarkLaneFailed(t *testing.T) {
 	}
 	if got := cli.lanes[LaneSplit].failures.Load(); got != 0 {
 		t.Fatalf("canceled non-OK split GET recorded %d failures", got)
+	}
+}
+
+func TestSplitEpochWindowIsSharedAcrossStreams(t *testing.T) {
+	for _, method := range []string{http.MethodPost, http.MethodGet} {
+		t.Run(method, func(t *testing.T) {
+			gate, err := auth.NewGate(make([]byte, auth.PSKLen), "/api/v1/sync", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			started := make(chan struct{})
+			release := make(chan struct{})
+			var calls atomic.Uint32
+			cli := testSplitClient(splitRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				if calls.Add(1) == 1 {
+					close(started)
+					select {
+					case <-release:
+					case <-req.Context().Done():
+						return nil, req.Context().Err()
+					}
+				}
+				status := http.StatusNoContent
+				if req.Method == http.MethodGet {
+					status = http.StatusOK
+				}
+				if _, ok := gate.Inspect(req.Method, req.URL.Path, req.Header.Get("Cookie"), uint32(time.Now().Unix())); !ok {
+					status = http.StatusForbidden
+				}
+				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(nil)), Request: req}, nil
+			}))
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			slow := &splitWriter{cli: cli, ctx: ctx, id: "slow"}
+			fast := &splitWriter{cli: cli, ctx: ctx, id: "fast"}
+			slowDone := make(chan error, 1)
+			go func() {
+				if method == http.MethodPost {
+					slowDone <- slow.postChunk(0, []byte("slow"), false)
+					return
+				}
+				reader, _, err := cli.OpenSplit(ctx, nil)
+				if reader != nil {
+					_ = reader.Close()
+				}
+				slowDone <- err
+			}()
+			select {
+			case <-started:
+			case <-ctx.Done():
+				t.Fatal("first split request did not start")
+			}
+			for i := 0; i < 63; i++ {
+				if err := fast.postChunk(uint32(i), []byte("fast"), false); err != nil {
+					t.Fatalf("request %d failed before the window filled: %v", i, err)
+				}
+			}
+			if _, err := cli.IssueCookie(LaneSplit); err == nil {
+				t.Error("raw cookie issuance advanced a full split epoch window")
+			}
+			waitCtx, cancelWait := context.WithCancel(ctx)
+			waiter := &splitWriter{cli: cli, ctx: waitCtx, id: "cancelled"}
+			waitDone := make(chan error, 1)
+			go func() { waitDone <- waiter.postChunk(0, nil, false) }()
+			cancelWait()
+			select {
+			case err := <-waitDone:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("window waiter error = %v, want cancellation", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("window waiter did not stop on cancellation")
+			}
+			if got := calls.Load(); got != 64 {
+				t.Errorf("canceled waiter sent a request; got %d calls, want 64", got)
+			}
+			fastDone := make(chan error, 1)
+			go func() { fastDone <- fast.postChunk(63, []byte("fast"), false) }()
+			finished := false
+			select {
+			case err := <-fastDone:
+				finished = true
+				t.Errorf("64th later request did not wait for the oldest: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			close(release)
+			if err := <-slowDone; err != nil {
+				t.Errorf("delayed split request was rejected: %v", err)
+			}
+			if !finished {
+				select {
+				case err := <-fastDone:
+					if err != nil {
+						t.Errorf("request did not resume after the window opened: %v", err)
+					}
+				case <-ctx.Done():
+					t.Fatal("window did not open after the oldest request completed")
+				}
+			}
+			if _, err := cli.IssueCookie(LaneSplit); err != nil {
+				t.Errorf("raw cookie issuance did not resume: %v", err)
+			}
+		})
+	}
+}
+
+func TestSplitEpochExhaustionDoesNotWrap(t *testing.T) {
+	var calls atomic.Uint32
+	cli := testSplitClient(splitRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return nil, errors.New("unexpected request")
+	}))
+	cli.lanes[LaneSplit].epoch.Store(^uint32(0) - 1)
+	if _, err := cli.IssueCookie(LaneSplit); err != nil {
+		t.Fatalf("last epoch should be usable: %v", err)
+	}
+	if _, err := cli.IssueCookie(LaneSplit); !errors.Is(err, errSplitEpochExhausted) {
+		t.Fatalf("raw issuance after exhaustion = %v", err)
+	}
+	sw := &splitWriter{cli: cli, ctx: context.Background(), id: "exhausted"}
+	if err := sw.postChunk(0, nil, false); !errors.Is(err, errSplitEpochExhausted) {
+		t.Fatalf("tracked issuance after exhaustion = %v", err)
+	}
+	if _, _, err := cli.OpenSplit(context.Background(), nil); !errors.Is(err, errSplitEpochExhausted) {
+		t.Fatalf("split GET after exhaustion = %v", err)
+	}
+	if got := cli.lanes[LaneSplit].failures.Load(); got != 0 {
+		t.Fatalf("local epoch exhaustion recorded %d lane failures", got)
+	}
+	if got := cli.lanes[LaneSplit].epoch.Load(); got != ^uint32(0) {
+		t.Fatalf("split epoch wrapped to %d", got)
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("epoch exhaustion sent %d requests", got)
 	}
 }
