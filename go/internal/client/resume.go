@@ -88,6 +88,9 @@ func (r *ResumeReader) resumeOnBackup() error {
 }
 
 func (r *ResumeReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
 	for {
 		var n int
 		err := r.pendingErr
