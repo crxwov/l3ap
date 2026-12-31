@@ -24,8 +24,10 @@ const (
 	TokenBinLen   = TokenNonceLen + TokenPlainLen + TokenTagLen
 	TokenB64Len   = 66
 	AuthSkewSec   = 30
-	ReplayCap     = 1024
-	SessionIdle   = 600
+	// ReplayCap retains up to 262144 requests for at least 60 seconds.
+	// When full, all authenticated requests are rejected until entries expire.
+	ReplayCap   = 1 << 18
+	SessionIdle = 600
 	// SessionCap limits retained sessions; new sessions are rejected while all slots are live.
 	SessionCap = 4096
 	CookieName = "__Host-sid"
@@ -165,11 +167,14 @@ func withinSkew(nowSec, tsSec uint32) bool {
 	return tsSec-nowSec <= AuthSkewSec
 }
 
+type replayKey struct {
+	nonce [TokenNonceLen]byte
+	tag   [TokenTagLen]byte
+}
+
 type replayEntry struct {
-	nonce      [TokenNonceLen]byte
-	tag        [TokenTagLen]byte
-	expiresSec uint32
-	used       bool
+	key        replayKey
+	expiresSec uint64
 }
 
 type sessionEntry struct {
@@ -187,7 +192,9 @@ type Gate struct {
 	tunnelPath   string
 	allowAnyLane bool
 	replay       [ReplayCap]replayEntry
-	replayCursor int
+	replayHead   int
+	replayCount  int
+	replayIndex  map[replayKey]struct{}
 	sessions     map[[SessionIDLen]byte]*sessionEntry
 	lastPruneSec uint32
 	rejected     uint64
@@ -205,6 +212,7 @@ func NewGate(psk []byte, tunnelPath string, allowAnyLane bool) (*Gate, error) {
 		keys:         kr,
 		tunnelPath:   tunnelPath,
 		allowAnyLane: allowAnyLane,
+		replayIndex:  make(map[replayKey]struct{}),
 		sessions:     make(map[[SessionIDLen]byte]*sessionEntry),
 	}, nil
 }
@@ -321,21 +329,28 @@ func checkAndMarkEpoch(seen *bool, maxEpoch *uint32, mask *uint64, epoch uint32)
 }
 
 func (g *Gate) checkAndRecordReplay(nonce [TokenNonceLen]byte, tag [TokenTagLen]byte, nowSec uint32) bool {
-	for i := range g.replay {
-		e := &g.replay[i]
-		if !e.used || e.expiresSec < nowSec {
-			continue
-		}
-		if hmac.Equal(e.nonce[:], nonce[:]) && hmac.Equal(e.tag[:], tag[:]) {
-			return false
+	now := uint64(nowSec)
+	for g.replayCount > 0 && g.replay[g.replayHead].expiresSec < now {
+		delete(g.replayIndex, g.replay[g.replayHead].key)
+		g.replayHead = (g.replayHead + 1) % ReplayCap
+		g.replayCount--
+	}
+	key := replayKey{nonce: nonce, tag: tag}
+	if _, exists := g.replayIndex[key]; exists || g.replayCount == ReplayCap {
+		return false
+	}
+	expires := now + AuthSkewSec*2
+	if g.replayCount > 0 {
+		last := (g.replayHead + g.replayCount - 1) % ReplayCap
+		// Keep the expiration queue ordered if the wall clock moves backwards.
+		if g.replay[last].expiresSec > expires {
+			expires = g.replay[last].expiresSec
 		}
 	}
-	slot := &g.replay[g.replayCursor%ReplayCap]
-	g.replayCursor = (g.replayCursor + 1) % ReplayCap
-	slot.nonce = nonce
-	slot.tag = tag
-	slot.expiresSec = nowSec + AuthSkewSec*2
-	slot.used = true
+	tail := (g.replayHead + g.replayCount) % ReplayCap
+	g.replay[tail] = replayEntry{key: key, expiresSec: expires}
+	g.replayIndex[key] = struct{}{}
+	g.replayCount++
 	return true
 }
 

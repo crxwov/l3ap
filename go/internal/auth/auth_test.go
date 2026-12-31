@@ -172,3 +172,80 @@ func TestGateBoundsSessionsWithoutEvictingActiveSessions(t *testing.T) {
 		t.Fatal("the retained session must keep its epoch history")
 	}
 }
+
+func TestReplayCacheKeepsLiveEntriesAtCapacity(t *testing.T) {
+	gate, err := NewGate(testPSK(t), "/api/v1/sync", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const now = uint32(1700000100)
+	nonce := func(n uint64) (value [TokenNonceLen]byte) {
+		binary.BigEndian.PutUint64(value[:], n)
+		return value
+	}
+	var tag [TokenTagLen]byte
+	for i := 0; i < ReplayCap; i++ {
+		if !gate.checkAndRecordReplay(nonce(uint64(i)), tag, now) {
+			t.Fatalf("replay cache rejected entry %d before reaching capacity", i)
+		}
+	}
+	if gate.checkAndRecordReplay(nonce(ReplayCap), tag, now) {
+		t.Error("a full replay cache must reject a new entry")
+	}
+	if gate.checkAndRecordReplay(nonce(0), tag, now) {
+		t.Error("capacity pressure must not evict a live entry")
+	}
+	var sessionID [SessionIDLen]byte
+	cookie, err := gate.keys.IssueCookieHeader(sessionID, 0, 1, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := gate.Inspect("POST", "/api/v1/sync", cookie, now); ok {
+		t.Error("a full replay cache must reject an otherwise valid request")
+	}
+	if gate.checkAndRecordReplay(nonce(ReplayCap+1), tag, now+2*AuthSkewSec) {
+		t.Error("entries must remain protected through the inclusive expiration second")
+	}
+	if !gate.checkAndRecordReplay(nonce(ReplayCap), tag, now+2*AuthSkewSec+1) {
+		t.Error("expired replay slots should be reusable")
+	}
+	cookie, err = gate.keys.IssueCookieHeader(sessionID, 0, 1, now+2*AuthSkewSec+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := gate.Inspect("POST", "/api/v1/sync", cookie, now+2*AuthSkewSec+1); !ok {
+		t.Error("a valid request should be accepted once replay slots expire")
+	}
+}
+
+func TestReplayCacheHandlesClockRollbackAndExpiryOverflow(t *testing.T) {
+	gate, err := NewGate(testPSK(t), "/api/v1/sync", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first, second [TokenNonceLen]byte
+	first[0], second[0] = 1, 2
+	var tag [TokenTagLen]byte
+	const now = uint32(1700000100)
+	if !gate.checkAndRecordReplay(first, tag, now) || !gate.checkAndRecordReplay(second, tag, now-10) {
+		t.Fatal("new replay entries should be recorded after a clock rollback")
+	}
+	if gate.checkAndRecordReplay(second, tag, now+2*AuthSkewSec-1) {
+		t.Fatal("clock rollback must not evict an entry before the preceding entry expires")
+	}
+	if !gate.checkAndRecordReplay(second, tag, now+2*AuthSkewSec+1) {
+		t.Fatal("entries should expire once the queue reaches their retention time")
+	}
+
+	gate, err = NewGate(testPSK(t), "/api/v1/sync", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nearMax := ^uint32(0) - 10
+	if !gate.checkAndRecordReplay(first, tag, nearMax) {
+		t.Fatal("entry near the timestamp limit should be recorded")
+	}
+	if gate.checkAndRecordReplay(first, tag, nearMax+1) {
+		t.Fatal("expiry arithmetic must not overflow the timestamp type")
+	}
+}
