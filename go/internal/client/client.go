@@ -134,12 +134,7 @@ func New(cfg Config) (*Client, error) {
 			if err != nil {
 				return nil, err
 			}
-			raddr, err := net.ResolveUDPAddr("udp", addr)
-			if err != nil {
-				_ = pc.Close()
-				return nil, err
-			}
-			return quic.Dial(ctx, pc, raddr, tlsCfg, quicCfg)
+			return dialProtectedH3(ctx, pc, addr, tlsCfg, quicCfg)
 		}
 	}
 
@@ -205,6 +200,21 @@ func New(cfg Config) (*Client, error) {
 		c.whitelistCli = sub
 	}
 	return c, nil
+}
+
+func dialProtectedH3(ctx context.Context, pc net.PacketConn, addr string, tlsCfg *tls.Config, quicCfg *quic.Config) (*quic.Conn, error) {
+	raddr, err := net.ResolveUDPAddr("udp", addr)
+	if err != nil {
+		_ = pc.Close()
+		return nil, err
+	}
+	conn, err := quic.Dial(ctx, pc, raddr, tlsCfg, quicCfg)
+	if err != nil {
+		_ = pc.Close()
+		return nil, err
+	}
+	context.AfterFunc(conn.Context(), func() { _ = pc.Close() })
+	return conn, nil
 }
 
 func (c *Client) Close() {
