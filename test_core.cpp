@@ -209,6 +209,34 @@ void test_mss_clamp() {
     mss = uint16_t((uint16_t(pkt6[62]) << 8) | pkt6[63]);
     assert(mss == 1040);
     assert(inet_checksum(pkt6 + 40, 24) == 0);
+
+    // A NOP before MSS places its value at an odd TCP offset. Check both IP
+    // versions with nonzero neighboring bytes so checksum word order matters.
+    for (const size_t ip_hdr : {size_t(20), size_t(40)}) {
+        uint8_t pkt[68]{};
+        pkt[0] = ip_hdr == 20 ? 0x45 : 0x60;
+        pkt[ip_hdr == 20 ? 9 : 6] = 6;
+        uint8_t* tcp = pkt + ip_hdr;
+        tcp[12] = 0x70;
+        tcp[13] = 0x02;
+        tcp[20] = 1;
+        tcp[21] = 2;
+        tcp[22] = 4;
+        tcp[23] = 0x05;
+        tcp[24] = 0xb4;
+        tcp[25] = 1;
+        tcp[26] = 1;
+        ck = inet_checksum(tcp, 28);
+        tcp[16] = uint8_t(ck >> 8);
+        tcp[17] = uint8_t(ck);
+        assert(inet_checksum(tcp, 28) == 0);
+        assert(clamp_tcp_mss(pkt, ip_hdr + 28, 1100));
+        mss = uint16_t((uint16_t(tcp[23]) << 8) | tcp[24]);
+        assert(mss == 1100 - ip_hdr - 20);
+        assert(tcp[22] == 4 && tcp[25] == 1);
+        assert(inet_checksum(tcp, 28) == 0);
+        assert(!clamp_tcp_mss(pkt, ip_hdr + 28, 1100));
+    }
 }
 
 void pump_pair(Session& a, Session& b, uint64_t now, std::vector<DeliveredEvent>& ev_b,

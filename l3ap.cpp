@@ -90,7 +90,14 @@ bool clamp_tcp_mss(uint8_t* ip, size_t len, uint16_t path_mtu) {
             uint16_t cur = read_be16(tcp + opt + 2);
             if (cur <= max_mss) return false;
             uint16_t old_ck = read_be16(tcp + 16);
-            uint16_t new_ck = cksum_update16(old_ck, cur, max_mss);
+            // An odd offset splits the MSS bytes across checksum words.
+            uint16_t old_word = cur;
+            uint16_t new_word = max_mss;
+            if (opt & 1u) {
+                old_word = uint16_t((cur >> 8) | (cur << 8));
+                new_word = uint16_t((max_mss >> 8) | (max_mss << 8));
+            }
+            uint16_t new_ck = cksum_update16(old_ck, old_word, new_word);
             write_be16(tcp + opt + 2, max_mss);
             write_be16(tcp + 16, new_ck);
             return true;
