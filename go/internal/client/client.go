@@ -343,6 +343,12 @@ func (c *Client) MarkLaneFailed(lane uint8, stalled16k bool) {
 	ls.backoffUntil = time.Now().Add(ls.backoffDur)
 }
 
+func (c *Client) markLaneFailedUnlessCanceled(ctx context.Context, lane uint8, stalled16k bool) {
+	if ctx.Err() != context.Canceled {
+		c.MarkLaneFailed(lane, stalled16k)
+	}
+}
+
 func (c *Client) MarkLaneOK(lane uint8) {
 	c.mu.Lock()
 	c.lanes[lane].backoffDur = 0
@@ -387,7 +393,7 @@ func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2
 		hdr[0] = server.ModeDownload
 		binary.BigEndian.PutUint64(hdr[1:9], probeBytes)
 		t0 := time.Now()
-		resp, err := c.openStream(pctx, lane, readerFromBytes(hdr[:]), false)
+		resp, err := c.openStream(pctx, ctx, lane, readerFromBytes(hdr[:]), false)
 		if err != nil {
 			return 0, err
 		}
@@ -399,7 +405,7 @@ func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2
 				err = fmt.Errorf("short probe read: %d", n)
 			}
 			if lane != LaneH3 || !errors.Is(err, ErrStalled16K) {
-				c.MarkLaneFailed(lane, n >= stallZoneMinBytes && n <= stallZoneMaxBytes)
+				c.markLaneFailedUnlessCanceled(pctx, lane, n >= stallZoneMinBytes && n <= stallZoneMaxBytes)
 			}
 			return 0, err
 		}
@@ -411,6 +417,9 @@ func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2
 	h3Ms, h3Err = probe(LaneH3)
 	h2Ms, h2Err = probe(LaneH2)
 
+	if ctx.Err() == context.Canceled {
+		return uint8(c.preferred.Load()), h3Ms, h2Ms, h3Err, h2Err
+	}
 	if h3Err != nil && h2Err != nil {
 		return uint8(c.preferred.Load()), h3Ms, h2Ms, h3Err, h2Err
 	}
@@ -454,10 +463,10 @@ func (c *Client) httpClientFor(lane uint8) *http.Client {
 }
 
 func (c *Client) OpenStream(ctx context.Context, lane uint8, body io.Reader) (*http.Response, error) {
-	return c.openStream(ctx, lane, body, true)
+	return c.openStream(ctx, ctx, lane, body, true)
 }
 
-func (c *Client) openStream(ctx context.Context, lane uint8, body io.Reader, markOK bool) (*http.Response, error) {
+func (c *Client) openStream(ctx, healthCtx context.Context, lane uint8, body io.Reader, markOK bool) (*http.Response, error) {
 	cookie, err := c.IssueCookie(lane)
 	if err != nil {
 		return nil, err
@@ -473,20 +482,20 @@ func (c *Client) openStream(ctx context.Context, lane uint8, body io.Reader, mar
 	req.Header.Set("Cache-Control", "no-store")
 	resp, err := c.httpClientFor(lane).Do(req)
 	if err != nil {
-		c.MarkLaneFailed(lane, false)
+		c.markLaneFailedUnlessCanceled(ctx, lane, false)
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		c.MarkLaneFailed(lane, false)
+		c.markLaneFailedUnlessCanceled(ctx, lane, false)
 		return nil, fmt.Errorf("unexpected status %d on lane %d", resp.StatusCode, lane)
 	}
 	if lane == LaneH3 {
 		resp.Body = NewStallGuardReader(resp.Body, defaultStallLimit, func() {
-			c.MarkLaneFailed(LaneH3, true)
+			c.markLaneFailedUnlessCanceled(healthCtx, LaneH3, true)
 		})
 	}
-	if markOK {
+	if markOK && ctx.Err() != context.Canceled {
 		c.MarkLaneOK(lane)
 	}
 	return resp, nil
@@ -596,7 +605,7 @@ func (c *Client) dialTCPOnLane(ctx context.Context, lane uint8, target string) (
 	if _, err := io.ReadFull(body, status[:]); err != nil {
 		_ = body.Close()
 		_ = pw.Close()
-		c.MarkLaneFailed(lane, false)
+		c.markLaneFailedUnlessCanceled(ctx, lane, false)
 		return nil, err
 	}
 	if status[0] != 0x00 {
@@ -667,21 +676,23 @@ func (c *Client) OpenBidirectional(ctx context.Context, lane uint8, initHeader [
 	if err != nil {
 		_ = pw.Close()
 		_ = pr.Close()
-		c.MarkLaneFailed(lane, false)
+		c.markLaneFailedUnlessCanceled(ctx, lane, false)
 		return nil, nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
 		_ = pw.Close()
 		_ = pr.Close()
-		c.MarkLaneFailed(lane, false)
+		c.markLaneFailedUnlessCanceled(ctx, lane, false)
 		return nil, nil, fmt.Errorf("unexpected status %d on lane %d", resp.StatusCode, lane)
 	}
 	if lane == LaneH3 {
 		resp.Body = NewStallGuardReader(resp.Body, defaultStallLimit, func() {
-			c.MarkLaneFailed(LaneH3, true)
+			c.markLaneFailedUnlessCanceled(ctx, LaneH3, true)
 		})
 	}
-	c.MarkLaneOK(lane)
+	if ctx.Err() != context.Canceled {
+		c.MarkLaneOK(lane)
+	}
 	return resp, pw, nil
 }
