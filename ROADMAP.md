@@ -61,14 +61,30 @@ Architecture pivoted from standalone custom UDP/Chrome-mimicry toward a carrier-
 
 ## Factory worker batch
 
-- [ ] Evaluate isolated QUIC congestion control and record constraints.
-- [ ] Audit carrier and fix verified defects with regression tests.
-- [ ] Prepare matched Hysteria 2 comparison and document Android integration findings.
-- [ ] Verify combined changes and hand off to Director.
+- [x] Evaluate isolated QUIC congestion control and record constraints; retain upstream pending a validated controller integration.
+- [x] Audit carrier and fix verified defects with regression tests.
+- [x] Prepare matched Hysteria 2 comparison and document Android integration findings.
+- [x] Verify combined changes and hand off to Director.
 
 ## Director wave 2
 
-- [ ] Align C++ auth replay and decoding behavior with Go, with regression tests.
-- [ ] Review Go resume, UDP and SOCKS5 resource and malformed-input handling.
-- [ ] Document minimal Android service wiring in the existing integration area.
-- [ ] Verify and hand off a stable snapshot; record unresolved split buffering risk.
+- [x] Align C++ auth replay and decoding behavior with Go, with regression tests.
+- [x] Review Go resume, UDP and SOCKS5 resource and malformed-input handling.
+- [x] Document minimal Android service wiring in the existing integration area.
+- [x] Bound split buffering and verify the combined changes before handoff.
+- [ ] Resolve the resumable TCP ring retention limit: unread bytes can be evicted; unconditional lossless resumption requires client-consumed acknowledgments and backpressure or a bounded spool.
+
+## Wave 3 worker batch
+
+- [x] Verify and fix client socket lifecycle, probes, EWMA, and ladder selection.
+- [x] Bound auth state and address split sequencing with focused tests; delayed requests on other transports need review.
+- [ ] Validate remaining C++ findings; several confirmed defects are fixed, but further review is blocked by automated screening.
+- [ ] Test, commit, and push each verified fix separately; hand off outstanding risks.
+
+## Wave 4 worker batch
+
+- [x] Correct resume guarantees in documentation and review acknowledgment-based backpressure.
+- [ ] Implement negotiated acknowledgments and bounded backpressure for lossless downstream resume.
+- [ ] Address remaining client lifecycle and resume bugs with focused tests.
+- [x] Add live UDP relay verification to the Go benchmark.
+- [ ] Handoff remaining C++ and transport risks to Director.
