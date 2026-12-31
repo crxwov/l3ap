@@ -88,3 +88,10 @@ Architecture pivoted from standalone custom UDP/Chrome-mimicry toward a carrier-
 - [ ] Address remaining client lifecycle and resume bugs with focused tests.
 - [x] Add live UDP relay verification to the Go benchmark.
 - [ ] Handoff remaining C++ and transport risks to Director.
+
+## Wave 5 worker batch
+
+- [x] Record safe probe failure classifications.
+- [ ] Add negotiated, bounded server-side downstream ACK backpressure while preserving legacy resume.
+- [ ] Add client capability negotiation and coalesced consumed-byte acknowledgments.
+- [ ] Verify compatibility and wakeup behavior; retain the bidirectional resume limitation in documentation.
