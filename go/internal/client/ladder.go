@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"fmt"
-	"sync"
 	"time"
 )
 
@@ -21,6 +20,13 @@ type ladderTier struct {
 	name string
 	cli  *Client
 	lane uint8
+}
+
+type ladderAttempt struct {
+	idx  int
+	tier ladderTier
+	ts   *TunnelStream
+	err  error
 }
 
 // buildLadder returns the ordered 4-tier "Machinist" failover ladder:
@@ -48,7 +54,12 @@ func (c *Client) ActiveTier() int {
 // fails or does not establish within ladderRaceDelay (400 ms).
 // Only losing attempt contexts are canceled; the winning stream inherits ctx.
 func (c *Client) DialTCPWithLadder(ctx context.Context, target string) (*TunnelStream, error) {
-	tiers := c.buildLadder()
+	return c.dialTCPWithLadder(ctx, target, c.buildLadder(), ladderRaceDelay, func(ctx context.Context, tier ladderTier, target string) (*TunnelStream, error) {
+		return tier.cli.dialTCPOnLane(ctx, tier.lane, target)
+	})
+}
+
+func (c *Client) dialTCPWithLadder(ctx context.Context, target string, tiers []ladderTier, raceDelay time.Duration, dial func(context.Context, ladderTier, string) (*TunnelStream, error)) (*TunnelStream, error) {
 	if len(tiers) == 0 {
 		return nil, fmt.Errorf("no ladder tiers configured")
 	}
@@ -59,16 +70,8 @@ func (c *Client) DialTCPWithLadder(ctx context.Context, target string) (*TunnelS
 		ordered = append(ordered, tiers[(start+i)%len(tiers)])
 	}
 
-	type attempt struct {
-		idx  int
-		tier ladderTier
-		ts   *TunnelStream
-		err  error
-	}
-
 	cancels := make([]context.CancelFunc, len(ordered))
-	results := make(chan attempt, len(ordered))
-	var mu sync.Mutex
+	results := make(chan ladderAttempt, len(ordered))
 	var launched int
 	var lastErr error
 
@@ -77,8 +80,8 @@ func (c *Client) DialTCPWithLadder(ctx context.Context, target string) (*TunnelS
 		actx, acancel := context.WithCancel(ctx)
 		cancels[idx] = acancel
 		go func() {
-			ts, err := tier.cli.dialTCPOnLane(actx, tier.lane, target)
-			results <- attempt{idx: idx, tier: tier, ts: ts, err: err}
+			ts, err := dial(actx, tier, target)
+			results <- ladderAttempt{idx: idx, tier: tier, ts: ts, err: err}
 		}()
 	}
 
@@ -92,7 +95,7 @@ func (c *Client) DialTCPWithLadder(ctx context.Context, target string) (*TunnelS
 
 	launch(0)
 	launched = 1
-	timer := time.NewTimer(ladderRaceDelay)
+	timer := time.NewTimer(raceDelay)
 	defer timer.Stop()
 
 	completed := 0
@@ -107,14 +110,13 @@ func (c *Client) DialTCPWithLadder(ctx context.Context, target string) (*TunnelS
 			if res.err == nil && res.ts != nil {
 				c.activeTier.Store(uint32(res.tier.id))
 				cancelAllExcept(res.idx)
+				drainLadderLosers(results, launched-completed)
 				return res.ts, nil
 			}
 			if cancels[res.idx] != nil {
 				cancels[res.idx]()
 			}
-			mu.Lock()
 			lastErr = res.err
-			mu.Unlock()
 			if launched < len(ordered) {
 				launch(launched)
 				launched++
@@ -124,16 +126,17 @@ func (c *Client) DialTCPWithLadder(ctx context.Context, target string) (*TunnelS
 					default:
 					}
 				}
-				timer.Reset(ladderRaceDelay)
+				timer.Reset(raceDelay)
 			}
 		case <-timerCh:
 			if launched < len(ordered) {
 				launch(launched)
 				launched++
-				timer.Reset(ladderRaceDelay)
+				timer.Reset(raceDelay)
 			}
 		case <-ctx.Done():
 			cancelAllExcept(-1)
+			drainLadderLosers(results, launched-completed)
 			return nil, ctx.Err()
 		}
 	}
@@ -143,4 +146,24 @@ func (c *Client) DialTCPWithLadder(ctx context.Context, target string) (*TunnelS
 		lastErr = fmt.Errorf("all ladder tiers failed")
 	}
 	return nil, lastErr
+}
+
+func drainLadderLosers(results <-chan ladderAttempt, count int) {
+	if count <= 0 {
+		return
+	}
+	go func() {
+		for i := 0; i < count; i++ {
+			res := <-results
+			if res.ts == nil {
+				continue
+			}
+			if res.ts.Reader != nil {
+				_ = res.ts.Reader.Close()
+			}
+			if res.ts.Writer != nil {
+				_ = res.ts.Writer.Close()
+			}
+		}
+	}()
 }

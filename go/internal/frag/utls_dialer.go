@@ -19,12 +19,18 @@ func (a *utlsConnAdapter) ConnectionState() tls.ConnectionState {
 	cs := a.UConn.ConnectionState()
 	return tls.ConnectionState{
 		Version:                     cs.Version,
-		HandshakeComplete:           true,
+		HandshakeComplete:           cs.HandshakeComplete,
 		CipherSuite:                 cs.CipherSuite,
 		NegotiatedProtocol:          cs.NegotiatedProtocol,
-		NegotiatedProtocolIsMutual:  true,
+		NegotiatedProtocolIsMutual:  cs.NegotiatedProtocolIsMutual,
 		ServerName:                  cs.ServerName,
 		DidResume:                   cs.DidResume,
+		PeerCertificates:            cs.PeerCertificates,
+		VerifiedChains:              cs.VerifiedChains,
+		SignedCertificateTimestamps: cs.SignedCertificateTimestamps,
+		OCSPResponse:                cs.OCSPResponse,
+		TLSUnique:                   cs.TLSUnique,
+		ECHAccepted:                 cs.ECHAccepted,
 	}
 }
 

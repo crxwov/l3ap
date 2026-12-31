@@ -183,6 +183,9 @@ func TestDialChromeH2SplitsClientHelloAndNegotiatesH2(t *testing.T) {
 	if cs.NegotiatedProtocol != "h2" {
 		t.Fatalf("expected ALPN h2, got %q", cs.NegotiatedProtocol)
 	}
+	if len(cs.PeerCertificates) != 1 || cs.PeerCertificates[0].Subject.CommonName != "localhost" {
+		t.Fatalf("expected peer certificate to be exposed through the adapter, got %v", cs.PeerCertificates)
+	}
 	spy.mu.Lock()
 	defer spy.mu.Unlock()
 	if len(spy.sizes) < 8 {
