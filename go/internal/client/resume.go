@@ -103,6 +103,9 @@ func (r *ResumeReader) Read(p []byte) (int, error) {
 			r.pendingErr = err
 			return n, nil
 		}
+		if err == nil {
+			return 0, nil
+		}
 		if err == io.EOF {
 			if !r.unknownTotal && uint64(r.offset) >= r.total {
 				return 0, io.EOF
@@ -112,9 +115,6 @@ func (r *ResumeReader) Read(p []byte) (int, error) {
 			}
 		}
 		if r.retries >= r.maxRetry {
-			if err == nil {
-				err = io.ErrUnexpectedEOF
-			}
 			return 0, err
 		}
 		r.retries++
