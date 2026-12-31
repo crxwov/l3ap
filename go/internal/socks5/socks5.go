@@ -347,9 +347,7 @@ func (s *Server) handleUDPAssociate(ctrl net.Conn, atyp byte) {
 				pkt = append(pkt, 0x00, 0x00, 0x00)
 				pkt = append(pkt, addrBytes...)
 				pkt = append(pkt, buf[:plen]...)
-				if _, err := udpConn.WriteToUDP(pkt, dst); err != nil {
-					return
-				}
+				_, _ = udpConn.WriteToUDP(pkt, dst)
 			}
 		}
 	}()

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/binary"
@@ -427,7 +428,8 @@ func (s *Server) handleTCPProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	conn, err := net.DialTimeout("tcp", target, 10*time.Second)
+	dialer := net.Dialer{Timeout: 10 * time.Second}
+	conn, err := dialer.DialContext(r.Context(), "tcp", target)
 	if err != nil {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte{0x02})
@@ -437,6 +439,11 @@ func (s *Server) handleTCPProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	stopOnCancel := context.AfterFunc(r.Context(), func() {
+		_ = r.Body.Close()
+		_ = conn.Close()
+	})
+	defer stopOnCancel()
 	if tc, ok := conn.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
 	}
@@ -466,6 +473,8 @@ func (s *Server) handleTCPProxy(w http.ResponseWriter, r *http.Request) {
 		n, rerr := conn.Read(buf)
 		if n > 0 {
 			if _, werr := out.Write(buf[:n]); werr != nil {
+				_ = r.Body.Close()
+				_ = conn.Close()
 				break
 			}
 			if fl != nil {

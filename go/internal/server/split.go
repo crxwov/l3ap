@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -13,12 +14,12 @@ import (
 const (
 	maxSplitChunkBytes         = 256 * 1024
 	maxSplitSyncBufBytes       = 1 << 20
-	maxSplitPendingChunks      = 32
-	maxSplitPendingBytes       = 2 << 20
-	maxSplitPendingGap         = 32
-	maxSplitPendingTotalChunks = 1024
-	maxSplitPendingTotalBytes  = 32 << 20
-	maxSplitSessions           = 4096
+	maxSplitPendingChunks      = 15
+	maxSplitPendingBytes       = maxSplitSyncBufBytes - maxSplitChunkBytes
+	maxSplitPendingGap         = 15
+	maxSplitPendingTotalChunks = maxSplitPendingChunks * 64
+	maxSplitPendingTotalBytes  = maxSplitPendingBytes * 40
+	maxSplitSessions           = 256
 	splitIdleTimeout           = 30 * time.Second
 )
 
@@ -77,15 +78,56 @@ func (b *syncBuf) writeBatch(chunks [][]byte) error {
 }
 
 func (b *syncBuf) Read(p []byte) (int, error) {
+	return b.readContext(nil, p)
+}
+
+func (b *syncBuf) readContext(ctx context.Context, p []byte) (int, error) {
+	stopWake := func() bool { return true }
+	if ctx != nil {
+		stopWake = context.AfterFunc(ctx, func() {
+			b.mu.Lock()
+			b.cond.Broadcast()
+			b.mu.Unlock()
+		})
+		defer stopWake()
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for b.buf.Len() == 0 && !b.closed {
+	for b.buf.Len() == 0 && !b.closed && (ctx == nil || ctx.Err() == nil) {
 		b.cond.Wait()
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return 0, ctx.Err()
 	}
 	if b.buf.Len() == 0 {
 		return 0, io.EOF
 	}
 	return b.buf.Read(p)
+}
+
+type splitReadBody struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	source io.Reader
+}
+
+func newSplitReadBody(parent context.Context, source io.Reader) *splitReadBody {
+	ctx, cancel := context.WithCancel(parent)
+	return &splitReadBody{ctx: ctx, cancel: cancel, source: source}
+}
+
+func (b *splitReadBody) Read(p []byte) (int, error) {
+	if source, ok := b.source.(interface {
+		readContext(context.Context, []byte) (int, error)
+	}); ok {
+		return source.readContext(b.ctx, p)
+	}
+	return b.source.Read(p)
+}
+
+func (b *splitReadBody) Close() error {
+	b.cancel()
+	return nil
 }
 
 func (b *syncBuf) Close() error {
@@ -355,17 +397,19 @@ func (s *Server) handleSplit(w http.ResponseWriter, r *http.Request, sid string)
 			return
 		}
 		defer s.removeSplit(sid, ss)
+		body := newSplitReadBody(r.Context(), ss.up)
+		defer body.Close()
 
 		w.Header().Set("X-Accel-Buffering", "no")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/octet-stream")
 
 		var modeBuf [1]byte
-		if _, err := io.ReadFull(ss.up, modeBuf[:]); err != nil {
+		if _, err := io.ReadFull(body, modeBuf[:]); err != nil {
 			return
 		}
 		synReq := r.Clone(r.Context())
-		synReq.Body = ss.up
+		synReq.Body = body
 		switch modeBuf[0] {
 		case ModeTCPProxy:
 			s.handleTCPProxy(w, synReq)

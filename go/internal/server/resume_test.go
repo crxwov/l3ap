@@ -57,6 +57,25 @@ func TestResumeStreamCancellationWakesWaitingReader(t *testing.T) {
 	}
 }
 
+func TestDetachedResumeSessionAbortPreventsNewAttachment(t *testing.T) {
+	rb := newResumeBuffer()
+	aborted := make(chan struct{})
+	rb.setAbort(func() { close(aborted) })
+	if err := rb.attachAt(0); err != nil {
+		t.Fatal(err)
+	}
+	rb.detachReader()
+	rb.abortIfDetached()
+	select {
+	case <-aborted:
+	default:
+		t.Fatal("detached resume abort callback did not run")
+	}
+	if err := rb.attachAt(0); err != errResumeAborted {
+		t.Fatalf("attach after abort = %v, want %v", err, errResumeAborted)
+	}
+}
+
 func TestResumeHandlerRejectsOffsetOutsideCurrentWindow(t *testing.T) {
 	s := &Server{resumeMap: make(map[string]*resumeBuffer)}
 	var id [16]byte

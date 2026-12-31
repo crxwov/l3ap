@@ -2,8 +2,10 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -125,6 +127,41 @@ func TestSplitPendingReordersValidChunks(t *testing.T) {
 		t.Fatalf("pending accounting after flush = %d bytes, %d entries", s.splitPendingBytes, s.splitPendingChunks)
 	}
 	s.removeSplit(id, ss)
+}
+
+func TestSplitClientSequenceWindowFitsOneSyncBufferBatch(t *testing.T) {
+	s := &Server{}
+	const chunkSize = 44 * 1024
+	for seq := uint32(1); seq < 16; seq++ {
+		chunk := bytes.Repeat([]byte{byte('a' + seq)}, chunkSize)
+		if err := s.pushSplitChunk("window-fit", seq, chunk, false); err != nil {
+			t.Fatalf("queue worst-case client chunk %d: %v", seq, err)
+		}
+	}
+	first := bytes.Repeat([]byte{'z'}, chunkSize)
+	if err := s.pushSplitChunk("window-fit", 0, first, false); err != nil {
+		t.Fatalf("flush full client sequence window: %v", err)
+	}
+
+	s.splitMu.Lock()
+	ss := s.splitSessions["window-fit"]
+	s.splitMu.Unlock()
+	got := make([]byte, 16*chunkSize)
+	if _, err := io.ReadFull(ss.up, got); err != nil {
+		t.Fatalf("read contiguous sequence window: %v", err)
+	}
+	for seq := 0; seq < 16; seq++ {
+		wantByte := byte('a' + seq)
+		if seq == 0 {
+			wantByte = 'z'
+		}
+		for i, b := range got[seq*chunkSize : (seq+1)*chunkSize] {
+			if b != wantByte {
+				t.Fatalf("sequence %d byte %d = %q, want %q", seq, i, b, wantByte)
+			}
+		}
+	}
+	s.removeSplit("window-fit", ss)
 }
 
 func TestSplitIdleSweepKeepsAttachedGET(t *testing.T) {
@@ -421,5 +458,83 @@ func TestSplitSyncBufferOverflowDoesNotAdvanceOrPartiallyFlush(t *testing.T) {
 	sb.mu.Unlock()
 	if currentLen != maxSplitSyncBufBytes || got != "bc" {
 		t.Fatalf("buffer after retry: len=%d tail=%q, want len=%d tail=bc", currentLen, got, maxSplitSyncBufBytes)
+	}
+}
+
+func TestSplitSyncBufferReadCancellationDoesNotCloseSharedSession(t *testing.T) {
+	sb := newSyncBuf()
+	ctx, cancel := context.WithCancel(context.Background())
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := sb.readContext(ctx, make([]byte, 1))
+		readDone <- err
+	}()
+	time.Sleep(10 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-readDone:
+		if err != context.Canceled {
+			t.Fatalf("cancelled sync buffer read error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("sync buffer read did not wake on context cancellation")
+	}
+	if _, err := sb.Write([]byte("x")); err != nil {
+		t.Fatalf("per-reader cancellation closed shared buffer: %v", err)
+	}
+	var got [1]byte
+	if _, err := io.ReadFull(sb, got[:]); err != nil || got[0] != 'x' {
+		t.Fatalf("read after cancelled reader = %q, err=%v", got, err)
+	}
+}
+
+func TestSplitTCPGetCancellationClosesTargetAndUnblocksUpload(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			accepted <- conn
+		}
+	}()
+
+	port := listener.Addr().(*net.TCPAddr).Port
+	init := []byte{ModeTCPProxy, AddrIPv4, 127, 0, 0, 1, byte(port >> 8), byte(port)}
+	s := &Server{}
+	const id = "cancel-tcp-split"
+	if err := s.pushSplitChunk(id, 0, init, false); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/sync?s="+id, nil)
+	resp := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		s.handleSplit(resp, req, id)
+		close(done)
+	}()
+	var peer net.Conn
+	select {
+	case peer = <-accepted:
+	case <-time.After(time.Second):
+		t.Fatal("split TCP handler did not connect to its target")
+	}
+	defer peer.Close()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("split TCP handler remained blocked after GET cancellation")
+	}
+	s.splitMu.Lock()
+	_, exists := s.splitSessions[id]
+	s.splitMu.Unlock()
+	if exists {
+		t.Fatal("split session remained after cancelled GET teardown")
 	}
 }

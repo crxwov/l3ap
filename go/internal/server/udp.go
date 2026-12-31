@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -36,8 +37,10 @@ func (s *Server) handleUDPRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer udpConn.Close()
+	var closeBodyOnce sync.Once
+	closeBody := func() { closeBodyOnce.Do(func() { _ = r.Body.Close() }) }
 	stopOnCancel := context.AfterFunc(r.Context(), func() {
-		_ = r.Body.Close()
+		closeBody()
 		_ = udpConn.Close()
 	})
 	defer stopOnCancel()
@@ -95,7 +98,7 @@ func (s *Server) handleUDPRelay(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Unblock both relay directions before joining the request-body reader.
-	_ = r.Body.Close()
+	closeBody()
 	_ = udpConn.Close()
 	<-done
 }

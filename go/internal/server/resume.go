@@ -25,8 +25,7 @@ var (
 	errResumeAborted  = errors.New("resume stream closed")
 )
 
-// resumeBuffer keeps a sliding 64 KB tail of a resumable downstream flow so a
-// stalled or dropped h3 stream can resume on warm h2 at exact byte offset.
+// resumeBuffer keeps a sliding 256 KiB tail of a resumable downstream flow.
 type resumeBuffer struct {
 	mu      sync.Mutex
 	cond    *sync.Cond
@@ -81,16 +80,6 @@ func (rb *resumeBuffer) setAbort(abort func()) {
 	rb.mu.Unlock()
 }
 
-func (rb *resumeBuffer) attachReader() {
-	rb.mu.Lock()
-	rb.readers++
-	if rb.timer != nil {
-		rb.timer.Stop()
-		rb.timer = nil
-	}
-	rb.mu.Unlock()
-}
-
 func (rb *resumeBuffer) attachAt(offset int64) error {
 	rb.mu.Lock()
 	defer rb.mu.Unlock()
@@ -128,6 +117,10 @@ func (rb *resumeBuffer) abortIfDetached() {
 		rb.mu.Unlock()
 		return
 	}
+	if rb.timer != nil {
+		rb.timer.Stop()
+		rb.timer = nil
+	}
 	rb.aborted = true
 	abort := rb.abort
 	rb.mu.Unlock()
@@ -136,7 +129,7 @@ func (rb *resumeBuffer) abortIfDetached() {
 	}
 }
 
-// readFrom copies all bytes starting at offset until EOF (done) or client disconnect.
+// streamFromAttached copies bytes starting at offset until EOF (done) or cancellation.
 func (rb *resumeBuffer) streamFromAttached(ctx context.Context, offset int64, w http.ResponseWriter, fl http.Flusher) {
 	defer rb.detachReader()
 	stopWake := context.AfterFunc(ctx, func() {
@@ -238,8 +231,7 @@ func (s *Server) handleDownloadResumable(w http.ResponseWriter, r *http.Request)
 		http.Error(w, err.Error(), http.StatusRequestedRangeNotSatisfiable)
 		return
 	}
-	// Produce deterministic data into the ring buffer independently of initial writer health
-	// so a second lane (h2) can resume smoothly even if the first lane (h3) stalls.
+	// Produce deterministic data while the response reads from the retained ring window.
 	go func() {
 		defer rb.finish()
 		var sent uint64
@@ -367,8 +359,9 @@ func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request)
 		}
 	}()
 	go func() {
-		defer conn.Close()
 		defer rb.finish()
+		defer conn.Close()
+		defer r.Body.Close()
 		buf := make([]byte, 32*1024)
 		for {
 			n, rerr := conn.Read(buf)

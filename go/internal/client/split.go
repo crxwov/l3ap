@@ -19,7 +19,7 @@ const (
 	splitMinChunk   = 12 * 1024
 	splitMaxChunk   = 44 * 1024
 	splitMaxFlights = 6
-	splitSeqWindow  = 32
+	splitSeqWindow  = 16
 )
 
 type splitWriteError struct {
@@ -82,9 +82,7 @@ func (sw *splitWriter) postChunk(seq uint32, data []byte, isFin bool) error {
 		select {
 		case <-timer.C:
 		case <-sw.ctx.Done():
-			if !timer.Stop() {
-				<-timer.C
-			}
+			timer.Stop()
 			return sw.ctx.Err()
 		}
 		if backoff < 500*time.Millisecond {
