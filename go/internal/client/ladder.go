@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"fmt"
+	"io"
+	"sync"
 	"time"
 )
 
@@ -52,7 +54,8 @@ func (c *Client) ActiveTier() int {
 // DialTCPWithLadder races failover tiers using Happy-Eyeballs staggering:
 // starts at the active tier and launches the next tier if the previous one
 // fails or does not establish within ladderRaceDelay (400 ms).
-// Only losing attempt contexts are canceled; the winning stream inherits ctx.
+// The winning attempt context stays live until ctx is canceled or both stream
+// halves are closed; closing either half alone preserves TCP half-close.
 func (c *Client) DialTCPWithLadder(ctx context.Context, target string) (*TunnelStream, error) {
 	return c.dialTCPWithLadder(ctx, target, c.buildLadder(), ladderRaceDelay, func(ctx context.Context, tier ladderTier, target string) (*TunnelStream, error) {
 		return tier.cli.dialTCPOnLane(ctx, tier.lane, target)
@@ -118,7 +121,7 @@ func (c *Client) dialTCPWithLadder(ctx context.Context, target string, tiers []l
 				c.activeTier.Store(uint32(res.tier.id))
 				cancelAllExcept(res.idx)
 				drainLadderLosers(results, launched-completed)
-				return res.ts, nil
+				return keepLadderContextUntilStreamClose(res.ts, cancels[res.idx]), nil
 			}
 			if cancels[res.idx] != nil {
 				cancels[res.idx]()
@@ -153,6 +156,83 @@ func (c *Client) dialTCPWithLadder(ctx context.Context, target string, tiers []l
 		lastErr = fmt.Errorf("all ladder tiers failed")
 	}
 	return nil, lastErr
+}
+
+func keepLadderContextUntilStreamClose(ts *TunnelStream, cancel context.CancelFunc) *TunnelStream {
+	if ts == nil {
+		cancel()
+		return nil
+	}
+
+	remaining := 0
+	if ts.Reader != nil {
+		remaining++
+	}
+	if ts.Writer != nil {
+		remaining++
+	}
+	if remaining == 0 {
+		cancel()
+		return ts
+	}
+
+	lifetime := &ladderStreamLifetime{remaining: remaining, cancel: cancel}
+	if ts.Reader != nil {
+		ts.Reader = &ladderReadCloser{ReadCloser: ts.Reader, lifetime: lifetime}
+	}
+	if ts.Writer != nil {
+		ts.Writer = &ladderWriteCloser{WriteCloser: ts.Writer, lifetime: lifetime}
+	}
+	return ts
+}
+
+type ladderStreamLifetime struct {
+	mu        sync.Mutex
+	remaining int
+	cancel    context.CancelFunc
+}
+
+func (l *ladderStreamLifetime) closeHalf() {
+	l.mu.Lock()
+	l.remaining--
+	if l.remaining != 0 {
+		l.mu.Unlock()
+		return
+	}
+	cancel := l.cancel
+	l.cancel = nil
+	l.mu.Unlock()
+	cancel()
+}
+
+type ladderReadCloser struct {
+	io.ReadCloser
+	lifetime *ladderStreamLifetime
+	once     sync.Once
+	err      error
+}
+
+func (r *ladderReadCloser) Close() error {
+	r.once.Do(func() {
+		r.err = r.ReadCloser.Close()
+		r.lifetime.closeHalf()
+	})
+	return r.err
+}
+
+type ladderWriteCloser struct {
+	io.WriteCloser
+	lifetime *ladderStreamLifetime
+	once     sync.Once
+	err      error
+}
+
+func (w *ladderWriteCloser) Close() error {
+	w.once.Do(func() {
+		w.err = w.WriteCloser.Close()
+		w.lifetime.closeHalf()
+	})
+	return w.err
 }
 
 func drainLadderLosers(results <-chan ladderAttempt, count int) {
