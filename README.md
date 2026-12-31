@@ -20,18 +20,18 @@ flowchart LR
     A -.->|"Tier 1: direct-h2 (uTLS Chrome + frag)"| G
     A -.->|"Tier 2: cascade-h2 (400ms Happy-Eyeballs)"| G
     A -.->|"Tier 3: whitelist-split (CDN GET+POST)"| G
-    G -->|"валидный __Host-sid"| T["туннель + 256 КБ буфер докачки"]
+    G -->|"валидный __Host-sid"| T["туннель + 256 КБ хвост TCP-докачки"]
     G -->|"чужой запрос / повтор"| D["живой HTTPS origin"]
 ```
 
 - **4-уровневая лестница «машинист» (`go/internal/client/ladder.go`)**: `direct-h3` -> `direct-h2` -> `cascade-h2` -> `whitelist-split` с Happy-Eyeballs гонкой (`400 мс`). если прямой IP или UDP отваливается, соединение автоматически уходит на каскад или CDN-safe `split` и закрепляет победивший уровень.
 - **нарезка и маскировка (`go/internal/frag/`)**: `uTLS` Chrome TLS 1.3 (`HelloChrome_Auto`) поверх нарезки `ClientHello` на валидные `0x16` рекорды (`24..48` Б с джиттером `1..4 мс`), рандомный `InitialPacketSize` (`1200..1350` Б по RFC 9000), живые заголовки Chrome (ноль `Go-http-client`), вариативные чанки в первых `32 КБ` стрима (`0.00%` лишних заголовков) и рандомные `12..44 KiB` чанки в `split`.
 - **CDN-safe `split` (`Lane 2`)**: `GET` стрим вниз + `6` параллельных `POST`-чанков вверх с `syncBuf` reorder-буфером — работает через Cloudflare, nginx и буферизующие прокси.
-- **крипто-привязка и антиповторы (`decoy.cpp` / `go/internal/auth/`)**: `HKDF-SHA256` + `HMAC-SHA256` cookie `__Host-sid` (`strict` base64url), constant-time проверка, окно `±30 с`, кэш повторов `1024`, sliding-window на `64` эпохи для параллельных потоков.
-- **UDP, port hopping и бесшовная докачка**:
+- **крипто-привязка и антиповторы (`decoy.cpp` / `go/internal/auth/`)**: `HKDF-SHA256` + `HMAC-SHA256` cookie `__Host-sid` (`strict` base64url), constant-time проверка, окно `±30 с`, кэш повторов (Go: до `262144` записей), sliding-window на `64` эпохи для параллельных потоков.
+- **UDP, port hopping и ограниченная TCP-докачка**:
   - `ModeUDPRelay` (`0x05`) + RFC 1928 `SOCKS5 UDP ASSOCIATE` + `EnableDatagrams: true` + `200 мс` write deadline
   - `hop_ports` на сервере + `PortHopper` на клиенте (ротация при сбое без `iptables`)
-  - `ModeTCPProxyResumable` (`0x08`) + `ModeResume` (`0x07`) с `256 KiB` ring-буфером: живой TCP-поток мигрирует с `h3` на `h2` при фризе на `16 КБ` без потери байт
+  - `ModeTCPProxyResumable` (`0x08`) + `ModeResume` (`0x07`) хранят скользящий хвост `256 KiB` для докачки вниз. Автоматический TCP-путь включает это только на `LaneH3` при `LaneMode == "auto"` и после сбоя открывает тело ответа на резервной полосе; сторона записи остаётся в исходном двунаправленном запросе. Сервер держит до `256` resume-сессий и закрывает отсоединённый TCP-сеанс через `15 с`. ACK прочитанных клиентом байт и обратного давления пока нет: если кольцо обгонит читателя, ответ завершится, а повтор со смещением вне хвоста получит `416`. Это best-effort докачка в пределах хвоста, не гарантированное бесшовное восстановление двунаправленного TCP.
   - `512 KiB` EWMA `ProbeAndSelectLane` + фоновый `StartMonitor` и `TriggerReprobe()` при смене сети (`Wi-Fi <-> LTE`)
 - **встраивание в `deytt./connect`**: [go/pkg/l3aplib](go/pkg/l3aplib/lib.go) (`StartWithProtector`, RFC 1929 auth SOCKS5, `ProtectFD` для Android `VpnService`, счётчики трафика).
 
