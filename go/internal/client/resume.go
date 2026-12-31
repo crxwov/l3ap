@@ -169,7 +169,7 @@ func (r *ResumeReader) Read(p []byte) (int, error) {
 			if !r.unknownTotal && uint64(r.offset) >= r.total {
 				return 0, io.EOF
 			}
-			if r.unknownTotal && r.retries == 0 {
+			if r.unknownTotal {
 				return 0, io.EOF
 			}
 		}
