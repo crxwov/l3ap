@@ -1,4 +1,5 @@
 // C ABI bridge for Windows/Linux test harnesses and future mobile/desktop bindings.
+// The v2 exports replace lengthless native symbols; direct C clients must migrate.
 #include "crypto.hpp"
 #include "decoy.hpp"
 #include "l3ap.hpp"
@@ -44,9 +45,11 @@ struct EventC {
 
 EXPORT Session* l3ap2_session_create() { return new (std::nothrow) Session(); }
 EXPORT void l3ap2_session_close(Session* s) { delete s; }
-EXPORT void l3ap2_session_init_auth(Session* s, const uint8_t* psk, const uint8_t* sid,
-                                    int is_server) {
-    if (s && psk && sid) s->init_auth(psk, sid, is_server != 0);
+EXPORT int l3ap2_session_init_auth_v2(Session* s, const uint8_t* psk, size_t psk_size,
+                                      const uint8_t* sid, size_t sid_size, int is_server) {
+    if (!s || !psk || psk_size != psk_len || !sid || sid_size != session_id_len) return 0;
+    s->init_auth(psk, sid, is_server != 0);
+    return 1;
 }
 EXPORT void l3ap2_session_set_shaping(Session* s, uint8_t mode) {
     if (s && mode <= 2) s->set_shaping(static_cast<ShapingMode>(mode));
@@ -81,8 +84,9 @@ EXPORT int l3ap2_send_udp(Session* s, uint32_t flow_id, const uint8_t* data, siz
                           uint64_t now, Frame* out) {
     return (s && out && s->send_udp(flow_id, data, len, now, *out)) ? 1 : 0;
 }
-EXPORT unsigned l3ap2_send_ip(Session* s, const uint8_t* ip, size_t len, uint64_t now, Frame* out2) {
-    return (s && out2) ? s->send_ip(ip, len, now, out2) : 0;
+EXPORT unsigned l3ap2_send_ip_v2(Session* s, const uint8_t* ip, size_t len, uint64_t now,
+                               Frame* out2, size_t out_count) {
+    return (s && out2 && out_count >= 2) ? s->send_ip(ip, len, now, out2) : 0;
 }
 EXPORT int l3ap2_receive(Session* s, const uint8_t* data, size_t len, unsigned lane,
                          uint64_t now, EventC* out_ev) {
@@ -134,17 +138,18 @@ EXPORT void l3ap2_lane_stats(Session* s, unsigned lane, LaneStatsC* out) {
     out->bytes_rx = st.bytes_rx;
 }
 
-EXPORT DecoyGate* l3ap2_gate_create(const uint8_t* psk, const char* tunnel_path) {
-    if (!psk || !tunnel_path) return nullptr;
+EXPORT DecoyGate* l3ap2_gate_create_v2(const uint8_t* psk, size_t psk_size, const char* tunnel_path) {
+    if (!psk || psk_size != psk_len || !tunnel_path) return nullptr;
     auto* g = new (std::nothrow) DecoyGate();
     if (g) g->configure(psk, tunnel_path);
     return g;
 }
 EXPORT void l3ap2_gate_close(DecoyGate* g) { delete g; }
-EXPORT int l3ap2_gate_inspect(DecoyGate* g, const char* method, const char* protocol, const char* path,
-                              const char* cookie, uint32_t now_sec, uint8_t* out_sid16,
-                              uint8_t* out_lane, uint32_t* out_epoch, uint8_t* out_is_new) {
-    if (!g) return 0;
+EXPORT int l3ap2_gate_inspect_v2(DecoyGate* g, const char* method, const char* protocol, const char* path,
+                                 const char* cookie, uint32_t now_sec, uint8_t* out_sid16,
+                                 size_t sid_capacity, uint8_t* out_lane, uint32_t* out_epoch,
+                                 uint8_t* out_is_new) {
+    if (!g || (out_sid16 && sid_capacity < session_id_len)) return 0;
     GateResult r = g->inspect_request(method, protocol, path, cookie, now_sec);
     if (r.action != GateAction::AcceptTunnel) return 0;
     if (out_sid16) std::memcpy(out_sid16, r.session_id.data(), session_id_len);
@@ -155,10 +160,12 @@ EXPORT int l3ap2_gate_inspect(DecoyGate* g, const char* method, const char* prot
 }
 EXPORT uint64_t l3ap2_gate_rejected(DecoyGate* g) { return g ? g->rejected_count() : 0; }
 
-EXPORT int l3ap2_issue_cookie(const uint8_t* psk, const uint8_t* sid16, uint8_t lane,
-                              uint32_t epoch, uint32_t ts_sec, const uint8_t* nonce8,
-                              char* out_buf, size_t max_len) {
-    if (!psk || !sid16 || !nonce8 || !out_buf || max_len < 67) return 0;
+EXPORT int l3ap2_issue_cookie_v2(const uint8_t* psk, size_t psk_size,
+                                 const uint8_t* sid16, size_t sid_size, uint8_t lane,
+                                 uint32_t epoch, uint32_t ts_sec, const uint8_t* nonce8,
+                                 size_t nonce_size, char* out_buf, size_t max_len) {
+    if (!psk || psk_size != psk_len || !sid16 || sid_size != session_id_len ||
+        !nonce8 || nonce_size != token_nonce_len || !out_buf || max_len < 67) return 0;
     KeyRing kr;
     kr.init(psk);
     BindToken tok{};
@@ -174,7 +181,10 @@ EXPORT int l3ap2_issue_cookie(const uint8_t* psk, const uint8_t* sid16, uint8_t 
 }
 
 EXPORT int l3ap2_random_bytes(uint8_t* out, size_t len) { return random_bytes(out, len) ? 1 : 0; }
-EXPORT int l3ap2_tun_open(const char* hint, char out_name[16]) { return tun_open(hint, out_name); }
+EXPORT int l3ap2_tun_open_v2(const char* hint, char* out_name, size_t name_capacity) {
+    if (out_name && name_capacity < 16) return -1;
+    return tun_open(hint, out_name);
+}
 EXPORT int l3ap2_tun_read(int fd, uint8_t* buf, size_t max_len) { return tun_read(fd, buf, max_len); }
 EXPORT int l3ap2_tun_write(int fd, const uint8_t* buf, size_t len) { return tun_write(fd, buf, len); }
 EXPORT void l3ap2_tun_close(int fd) { tun_close(fd); }
