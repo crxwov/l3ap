@@ -64,7 +64,14 @@ func (c *Client) dialTCPWithLadder(ctx context.Context, target string, tiers []l
 		return nil, fmt.Errorf("no ladder tiers configured")
 	}
 
-	start := int(c.activeTier.Load()) % len(tiers)
+	start := 0
+	activeTier := int(c.activeTier.Load())
+	for i, tier := range tiers {
+		if tier.id == activeTier {
+			start = i
+			break
+		}
+	}
 	ordered := make([]ladderTier, 0, len(tiers))
 	for i := 0; i < len(tiers); i++ {
 		ordered = append(ordered, tiers[(start+i)%len(tiers)])
