@@ -148,7 +148,9 @@ func (c *Client) OpenResumableTCP(ctx context.Context, primaryLane uint8, target
 	if _, err := io.ReadFull(resp.Body, status[:]); err != nil {
 		_ = resp.Body.Close()
 		_ = pw.Close()
-		c.MarkLaneFailed(primaryLane, false)
+		if ctx.Err() != context.Canceled {
+			c.MarkLaneFailed(primaryLane, false)
+		}
 		return nil, nil, err
 	}
 	if status[0] != 0x00 {
