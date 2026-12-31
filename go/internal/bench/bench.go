@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -37,10 +39,13 @@ func DefaultOptions() Options {
 }
 
 type ProbeResult struct {
-	Label  string `json:"label"`
-	Status int    `json:"status"`
-	Len    int    `json:"len"`
-	OK     bool   `json:"ok"`
+	Label      string `json:"label"`
+	Status     int    `json:"status"`
+	Len        int    `json:"len"`
+	OK         bool   `json:"ok"`
+	ErrorClass string `json:"error_class,omitempty"`
+	TimedOut   bool   `json:"timed_out"`
+	Canceled   bool   `json:"canceled"`
 }
 
 type LaneReport struct {
@@ -250,51 +255,72 @@ func runProbes(ctx context.Context, cli *client.Client, tunnelPath string) []Pro
 		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		stRoot, bodyRoot, err := cli.DoRawRequest(pctx, lane.id, "GET", "/", nil, nil)
 		cancel()
-		out = append(out, ProbeResult{
-			Label:  lane.name + ":GET /",
-			Status: stRoot,
-			Len:    len(bodyRoot),
-			OK:     err == nil && stRoot == 200 && len(bodyRoot) > 0,
-		})
+		out = append(out, newProbeResult(lane.name+":GET /", stRoot, bodyRoot, err == nil && stRoot == 200 && len(bodyRoot) > 0, err))
 
 		pctx, cancel = context.WithTimeout(ctx, 10*time.Second)
 		stNoCookie, bodyNoCookie, err := cli.DoRawRequest(pctx, lane.id, "POST", tunnelPath, nil, bytes.NewReader([]byte{server.ModeEcho}))
 		cancel()
 		validDecoyStatus := stNoCookie == 200 || stNoCookie == 404 || stNoCookie == 405 || stNoCookie == 301 || stNoCookie == 302
-		out = append(out, ProbeResult{
-			Label:  lane.name + ":POST no-cookie",
-			Status: stNoCookie,
-			Len:    len(bodyNoCookie),
-			OK:     err == nil && validDecoyStatus,
-		})
+		out = append(out, newProbeResult(lane.name+":POST no-cookie", stNoCookie, bodyNoCookie, err == nil && validDecoyStatus, err))
 
 		pctx, cancel = context.WithTimeout(ctx, 10*time.Second)
 		stBad, bodyBad, err := cli.DoRawRequest(pctx, lane.id, "POST", tunnelPath, map[string]string{"Cookie": "__Host-sid=invalid"}, bytes.NewReader([]byte{server.ModeEcho}))
 		cancel()
-		out = append(out, ProbeResult{
-			Label:  lane.name + ":POST bad-cookie",
-			Status: stBad,
-			Len:    len(bodyBad),
-			OK:     err == nil && stBad == stNoCookie && len(bodyBad) == len(bodyNoCookie),
-		})
+		out = append(out, newProbeResult(lane.name+":POST bad-cookie", stBad, bodyBad, err == nil && stBad == stNoCookie && len(bodyBad) == len(bodyNoCookie), err))
 
 		// Replay test: use valid cookie twice; second must hit decoy with identical status & length.
 		if cookie, cerr := cli.IssueCookie(lane.id); cerr == nil {
 			pctx, cancel = context.WithTimeout(ctx, 10*time.Second)
-			st1, _, _ := cli.DoRawRequest(pctx, lane.id, "POST", tunnelPath, map[string]string{"Cookie": cookie}, bytes.NewReader([]byte{0xFF}))
+			st1, _, err1 := cli.DoRawRequest(pctx, lane.id, "POST", tunnelPath, map[string]string{"Cookie": cookie}, bytes.NewReader([]byte{0xFF}))
 			cancel()
 			pctx, cancel = context.WithTimeout(ctx, 10*time.Second)
 			st2, body2, err2 := cli.DoRawRequest(pctx, lane.id, "POST", tunnelPath, map[string]string{"Cookie": cookie}, bytes.NewReader([]byte{server.ModeEcho}))
 			cancel()
-			out = append(out, ProbeResult{
-				Label:  lane.name + ":POST replay",
-				Status: st2,
-				Len:    len(body2),
-				OK:     err2 == nil && st1 == stNoCookie && st2 == stNoCookie && len(body2) == len(bodyNoCookie),
-			})
+			probeErr := err2
+			if probeErr == nil {
+				probeErr = err1
+			}
+			out = append(out, newProbeResult(lane.name+":POST replay", st2, body2, err2 == nil && err1 == nil && st1 == stNoCookie && st2 == stNoCookie && len(body2) == len(bodyNoCookie), probeErr))
+		} else {
+			out = append(out, ProbeResult{Label: lane.name + ":POST replay", ErrorClass: "cookie"})
 		}
 	}
 	return out
+}
+
+func newProbeResult(label string, status int, body []byte, ok bool, err error) ProbeResult {
+	result := ProbeResult{Label: label, Status: status, Len: len(body), OK: ok}
+	if err != nil {
+		result.ErrorClass, result.TimedOut, result.Canceled = classifyProbeError(err)
+	} else if !ok {
+		result.ErrorClass = "unexpected_response"
+	}
+	return result
+}
+
+func classifyProbeError(err error) (class string, timedOut, canceled bool) {
+	switch {
+	case err == nil:
+		return "", false, false
+	case errors.Is(err, context.Canceled):
+		return "canceled", false, true
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout", true, false
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.Err != nil {
+		err = urlErr.Err
+	}
+
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return "dns", dnsErr.IsTimeout, false
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return "network", netErr.Timeout(), false
+	}
+	return "transport", false, false
 }
 
 func runLane(ctx context.Context, cli *client.Client, lane uint8, name string, opts Options) LaneReport {
@@ -517,7 +543,17 @@ func FormatSummary(r Report) string {
 	for _, p := range r.Probes {
 		if !p.OK {
 			allProbes = false
-			fmt.Fprintf(&b, "  FAIL probe %s status=%d len=%d\n", p.Label, p.Status, p.Len)
+			fmt.Fprintf(&b, "  FAIL probe %s status=%d len=%d", p.Label, p.Status, p.Len)
+			if p.ErrorClass != "" {
+				fmt.Fprintf(&b, " error=%s", p.ErrorClass)
+			}
+			if p.TimedOut {
+				b.WriteString(" timed_out=true")
+			}
+			if p.Canceled {
+				b.WriteString(" canceled=true")
+			}
+			b.WriteByte('\n')
 		}
 	}
 	if allProbes {
