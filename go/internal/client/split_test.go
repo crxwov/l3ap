@@ -359,14 +359,14 @@ func TestSplitEpochExhaustionDoesNotWrap(t *testing.T) {
 	if _, err := cli.IssueCookie(LaneSplit); err != nil {
 		t.Fatalf("last epoch should be usable: %v", err)
 	}
-	if _, err := cli.IssueCookie(LaneSplit); !errors.Is(err, errSplitEpochExhausted) {
+	if _, err := cli.IssueCookie(LaneSplit); !errors.Is(err, errAuthEpochExhausted) {
 		t.Fatalf("raw issuance after exhaustion = %v", err)
 	}
 	sw := &splitWriter{cli: cli, ctx: context.Background(), id: "exhausted"}
-	if err := sw.postChunk(0, nil, false); !errors.Is(err, errSplitEpochExhausted) {
+	if err := sw.postChunk(0, nil, false); !errors.Is(err, errAuthEpochExhausted) {
 		t.Fatalf("tracked issuance after exhaustion = %v", err)
 	}
-	if _, _, err := cli.OpenSplit(context.Background(), nil); !errors.Is(err, errSplitEpochExhausted) {
+	if _, _, err := cli.OpenSplit(context.Background(), nil); !errors.Is(err, errAuthEpochExhausted) {
 		t.Fatalf("split GET after exhaustion = %v", err)
 	}
 	if got := cli.lanes[LaneSplit].failures.Load(); got != 0 {

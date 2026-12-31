@@ -21,46 +21,49 @@ const (
 	splitMaxChunk   = 44 * 1024
 	splitMaxFlights = 6
 	splitSeqWindow  = 16
-	splitEpochLimit = 64 // Must match the server's sliding epoch window.
+	authEpochLimit  = 64 // Must match the server's per-lane sliding epoch window.
 )
 
 var (
-	errSplitEpochWindowFull = errors.New("split authentication window is full")
-	errSplitEpochExhausted  = errors.New("split authentication epoch exhausted; create a new client")
+	errAuthEpochWindowFull = errors.New("authentication epoch window is full")
+	errAuthEpochExhausted  = errors.New("authentication epoch exhausted; create a new client")
 )
 
-type splitAuthWindow struct {
+type authEpochWindow struct {
 	mu      sync.Mutex
 	pending map[uint32]struct{}
 	wake    chan struct{}
 }
 
-// nextSplitCookieLocked requires splitAuth.mu; all split epoch issuance uses it.
-func (c *Client) nextSplitCookieLocked() (string, uint32, error) {
-	current := c.lanes[LaneSplit].epoch.Load()
+// nextAuthCookieLocked requires the selected lane's auth window lock.
+func (c *Client) nextAuthCookieLocked(lane uint8) (string, uint32, error) {
+	current := c.lanes[lane].epoch.Load()
 	if current == ^uint32(0) {
-		return "", 0, errSplitEpochExhausted
+		return "", 0, errAuthEpochExhausted
 	}
 	next := current + 1
-	for epoch := range c.splitAuth.pending {
-		if next-epoch >= splitEpochLimit {
-			return "", 0, errSplitEpochWindowFull
+	for epoch := range c.authWindows[lane].pending {
+		if next-epoch >= authEpochLimit {
+			return "", 0, errAuthEpochWindowFull
 		}
 	}
-	epoch := c.lanes[LaneSplit].epoch.Add(1)
-	cookie, err := c.keys.IssueCookieHeader(c.sessionID, LaneSplit, epoch, uint32(time.Now().Unix()))
+	epoch := c.lanes[lane].epoch.Add(1)
+	cookie, err := c.keys.IssueCookieHeader(c.sessionID, lane, epoch, uint32(time.Now().Unix()))
 	return cookie, epoch, err
 }
 
-func (c *Client) issueTrackedSplitCookie(ctx context.Context) (string, func(), error) {
-	w := &c.splitAuth
+func (c *Client) issueTrackedCookie(ctx context.Context, lane uint8) (string, func(), error) {
+	if lane >= uint8(len(c.lanes)) {
+		return "", nil, fmt.Errorf("invalid lane %d", lane)
+	}
+	w := &c.authWindows[lane]
 	for {
 		w.mu.Lock()
 		if err := ctx.Err(); err != nil {
 			w.mu.Unlock()
 			return "", nil, err
 		}
-		cookie, epoch, err := c.nextSplitCookieLocked()
+		cookie, epoch, err := c.nextAuthCookieLocked(lane)
 		if err == nil {
 			if w.pending == nil {
 				w.pending = make(map[uint32]struct{})
@@ -77,7 +80,7 @@ func (c *Client) issueTrackedSplitCookie(ctx context.Context) (string, func(), e
 				w.mu.Unlock()
 			}, nil
 		}
-		if err != errSplitEpochWindowFull {
+		if err != errAuthEpochWindowFull {
 			w.mu.Unlock()
 			return "", nil, err
 		}
@@ -95,7 +98,7 @@ func (c *Client) issueTrackedSplitCookie(ctx context.Context) (string, func(), e
 }
 
 func (c *Client) doSplit(req *http.Request) (*http.Response, bool, error) {
-	cookie, release, err := c.issueTrackedSplitCookie(req.Context())
+	cookie, release, err := c.issueTrackedCookie(req.Context(), LaneSplit)
 	if err != nil {
 		return nil, false, err
 	}

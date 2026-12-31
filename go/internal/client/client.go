@@ -32,10 +32,10 @@ const (
 )
 
 type Config struct {
-	ServerAddr  string // host:port
-	ServerName  string // SNI
-	TunnelPath  string
-	PSKHex      string
+	ServerAddr    string // host:port
+	ServerName    string // SNI
+	TunnelPath    string
+	PSKHex        string
 	InsecureTLS   bool
 	LaneMode      string // "auto", "h3", "h2", "split"
 	FragEnabled   bool
@@ -57,17 +57,17 @@ type laneState struct {
 }
 
 type Client struct {
-	cfg       Config
-	keys      *auth.KeyRing
-	sessionID [auth.SessionIDLen]byte
-	fragCfg   frag.Config
-	h3Tr      *http3.Transport
-	h2Tr      *http2.Transport
-	h3Client  *http.Client
-	h2Client  *http.Client
+	cfg          Config
+	keys         *auth.KeyRing
+	sessionID    [auth.SessionIDLen]byte
+	fragCfg      frag.Config
+	h3Tr         *http3.Transport
+	h2Tr         *http2.Transport
+	h3Client     *http.Client
+	h2Client     *http.Client
 	mu           sync.Mutex
 	lanes        [3]laneState
-	splitAuth    splitAuthWindow
+	authWindows  [3]authEpochWindow
 	preferred    atomic.Uint32
 	activeTier   atomic.Uint32
 	hopper       *frag.PortHopper
@@ -301,16 +301,17 @@ func (c *Client) StartMonitor(ctx context.Context, interval time.Duration) {
 }
 
 // IssueCookie returns a low-level cookie; callers must send it promptly because
-// only split requests made by Client are tracked until response headers arrive.
+// this API cannot track when a caller's request reaches the server. Built-in
+// OpenStream, OpenBidirectional, and split requests reserve epochs until headers.
 func (c *Client) IssueCookie(lane uint8) (string, error) {
-	if lane == LaneSplit {
-		c.splitAuth.mu.Lock()
-		defer c.splitAuth.mu.Unlock()
-		cookie, _, err := c.nextSplitCookieLocked()
-		return cookie, err
+	if lane >= uint8(len(c.lanes)) {
+		return "", fmt.Errorf("invalid lane %d", lane)
 	}
-	epoch := c.lanes[lane].epoch.Add(1)
-	return c.keys.IssueCookieHeader(c.sessionID, lane, epoch, uint32(time.Now().Unix()))
+	w := &c.authWindows[lane]
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	cookie, _, err := c.nextAuthCookieLocked(lane)
+	return cookie, err
 }
 
 func (c *Client) targetURLForLane(lane uint8) string {
@@ -467,10 +468,14 @@ func (c *Client) OpenStream(ctx context.Context, lane uint8, body io.Reader) (*h
 }
 
 func (c *Client) openStream(ctx, healthCtx context.Context, lane uint8, body io.Reader, markOK bool) (*http.Response, error) {
-	cookie, err := c.IssueCookie(lane)
+	cookie, release, err := c.issueTrackedCookie(ctx, lane)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			c.markLaneFailedUnlessCanceled(ctx, lane, false)
+		}
 		return nil, err
 	}
+	defer release()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.targetURLForLane(lane), body)
 	if err != nil {
 		return nil, err
@@ -648,10 +653,14 @@ func (c *Client) DialUDP(ctx context.Context) (*TunnelStream, error) {
 // writes initHeader without closing the request body, and returns the 200
 // response plus the live PipeWriter for subsequent upstream writes.
 func (c *Client) OpenBidirectional(ctx context.Context, lane uint8, initHeader []byte) (*http.Response, *io.PipeWriter, error) {
-	cookie, err := c.IssueCookie(lane)
+	cookie, release, err := c.issueTrackedCookie(ctx, lane)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			c.markLaneFailedUnlessCanceled(ctx, lane, false)
+		}
 		return nil, nil, err
 	}
+	defer release()
 	pr, pw := io.Pipe()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.targetURLForLane(lane), pr)
 	if err != nil {
