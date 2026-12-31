@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"sync"
 	"sync/atomic"
 
 	"l3ap/internal/server"
@@ -16,18 +17,22 @@ import (
 // stream from its primary lane (e.g. h3) to a backup lane (e.g. h2) at the exact
 // received byte offset without losing or duplicating bytes.
 type ResumeReader struct {
-	ctx       context.Context
-	cli       *Client
-	streamID  [16]byte
-	total        uint64
-	unknownTotal bool
-	cur          io.ReadCloser
-	pendingErr   error
-	offset       int64
-	lane      uint8
-	migrated  atomic.Bool
-	maxRetry  int
-	retries   int
+	ctx           context.Context
+	cli           *Client
+	streamID      [16]byte
+	total         uint64
+	unknownTotal  bool
+	curMu         sync.Mutex
+	cur           io.ReadCloser
+	curCancel     context.CancelFunc
+	pendingCancel context.CancelFunc
+	closed        bool
+	pendingErr    error
+	offset        int64
+	lane          uint8
+	migrated      atomic.Bool
+	maxRetry      int
+	retries       int
 }
 
 func (c *Client) OpenResumableDownload(ctx context.Context, primaryLane uint8, totalBytes uint64) (*ResumeReader, error) {
@@ -59,31 +64,76 @@ func (r *ResumeReader) Migrated() bool { return r.migrated.Load() }
 
 // InjectStall closes the current stream body (for deterministic failover testing).
 func (r *ResumeReader) InjectStall() {
-	if r.cur != nil {
-		_ = r.cur.Close()
+	r.curMu.Lock()
+	cur, cancel := r.cur, r.curCancel
+	r.curCancel = nil
+	r.curMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if cur != nil {
+		_ = cur.Close()
 	}
 }
 
 func (r *ResumeReader) resumeOnBackup() error {
+	r.curMu.Lock()
+	if r.closed {
+		r.curMu.Unlock()
+		return io.ErrClosedPipe
+	}
 	nextLane := LaneH2
 	if r.lane == LaneH2 {
 		nextLane = LaneH3
 	}
+	offset := r.offset
+	r.curMu.Unlock()
+
+	resumeCtx, resumeCancel := context.WithCancel(r.ctx)
+	r.curMu.Lock()
+	if r.closed {
+		r.curMu.Unlock()
+		resumeCancel()
+		return io.ErrClosedPipe
+	}
+	r.pendingCancel = resumeCancel
+	r.curMu.Unlock()
+
 	var hdr [25]byte
 	hdr[0] = server.ModeResume
 	copy(hdr[1:17], r.streamID[:])
-	binary.BigEndian.PutUint64(hdr[17:25], uint64(r.offset))
+	binary.BigEndian.PutUint64(hdr[17:25], uint64(offset))
 
-	resp, err := r.cli.OpenStream(r.ctx, nextLane, bytes.NewReader(hdr[:]))
+	resp, err := r.cli.OpenStream(resumeCtx, nextLane, bytes.NewReader(hdr[:]))
+	r.curMu.Lock()
+	r.pendingCancel = nil
 	if err != nil {
+		closed := r.closed
+		r.curMu.Unlock()
+		resumeCancel()
+		if closed {
+			return io.ErrClosedPipe
+		}
 		return err
 	}
-	if r.cur != nil {
-		_ = r.cur.Close()
+	if r.closed {
+		r.curMu.Unlock()
+		_ = resp.Body.Close()
+		resumeCancel()
+		return io.ErrClosedPipe
 	}
+	old, oldCancel := r.cur, r.curCancel
 	r.cur = resp.Body
+	r.curCancel = resumeCancel
 	r.lane = nextLane
 	r.migrated.Store(true)
+	r.curMu.Unlock()
+	if oldCancel != nil {
+		oldCancel()
+	}
+	if old != nil {
+		_ = old.Close()
+	}
 	return nil
 }
 
@@ -92,11 +142,20 @@ func (r *ResumeReader) Read(p []byte) (int, error) {
 		return 0, nil
 	}
 	for {
+		r.curMu.Lock()
+		cur, closed := r.cur, r.closed
+		r.curMu.Unlock()
+		if closed {
+			return 0, io.ErrClosedPipe
+		}
 		var n int
 		err := r.pendingErr
 		r.pendingErr = nil
 		if err == nil {
-			n, err = r.cur.Read(p)
+			if cur == nil {
+				return 0, io.EOF
+			}
+			n, err = cur.Read(p)
 		}
 		if n > 0 {
 			r.offset += int64(n)
@@ -128,8 +187,25 @@ func (r *ResumeReader) Read(p []byte) (int, error) {
 }
 
 func (r *ResumeReader) Close() error {
-	if r.cur != nil {
-		return r.cur.Close()
+	r.curMu.Lock()
+	if r.closed {
+		r.curMu.Unlock()
+		return nil
+	}
+	r.closed = true
+	cur, curCancel, pendingCancel := r.cur, r.curCancel, r.pendingCancel
+	r.cur = nil
+	r.curCancel = nil
+	r.pendingCancel = nil
+	r.curMu.Unlock()
+	if pendingCancel != nil {
+		pendingCancel()
+	}
+	if curCancel != nil {
+		curCancel()
+	}
+	if cur != nil {
+		return cur.Close()
 	}
 	return nil
 }
