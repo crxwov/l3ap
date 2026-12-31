@@ -419,6 +419,8 @@ func (s *Server) handleSplit(w http.ResponseWriter, r *http.Request, sid string)
 			s.handleUpload(w, synReq)
 		case ModeEcho:
 			s.handleEcho(w, synReq)
+		case ModeUDPRelay:
+			s.handleUDPRelay(w, synReq)
 		default:
 			w.WriteHeader(http.StatusBadRequest)
 		}
