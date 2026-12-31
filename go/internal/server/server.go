@@ -79,26 +79,28 @@ func LoadConfig(path string) (Config, error) {
 }
 
 type Server struct {
-	cfg      Config
-	gate     *auth.Gate
-	decoy    http.Handler
-	h2Srv    *http.Server
-	h3Srv    *http3.Server
-	tlsCfg   *tls.Config
-	fragCfg  frag.Config
-	randBuf  []byte
-	addr     string
-	tcpLn    net.Listener
-	udpConn  *net.UDPConn
-	extraUDPs     []*net.UDPConn
-	mu            sync.Mutex
-	started       bool
-	shutdown      bool
-	lastUA        atomic.Value
-	splitMu       sync.Mutex
-	splitSessions map[string]*splitSession
-	resumeMu      sync.Mutex
-	resumeMap     map[string]*resumeBuffer
+	cfg                Config
+	gate               *auth.Gate
+	decoy              http.Handler
+	h2Srv              *http.Server
+	h3Srv              *http3.Server
+	tlsCfg             *tls.Config
+	fragCfg            frag.Config
+	randBuf            []byte
+	addr               string
+	tcpLn              net.Listener
+	udpConn            *net.UDPConn
+	extraUDPs          []*net.UDPConn
+	mu                 sync.Mutex
+	started            bool
+	shutdown           bool
+	lastUA             atomic.Value
+	splitMu            sync.Mutex
+	splitSessions      map[string]*splitSession
+	splitPendingBytes  int64
+	splitPendingChunks int
+	resumeMu           sync.Mutex
+	resumeMap          map[string]*resumeBuffer
 }
 
 func New(cfg Config, cert tls.Certificate) (*Server, error) {

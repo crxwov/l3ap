@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -10,8 +11,23 @@ import (
 )
 
 const (
-	maxSplitChunkBytes = 256 * 1024
-	splitIdleTimeout   = 30 * time.Second
+	maxSplitChunkBytes         = 256 * 1024
+	maxSplitSyncBufBytes       = 1 << 20
+	maxSplitPendingChunks      = 32
+	maxSplitPendingBytes       = 2 << 20
+	maxSplitPendingGap         = 32
+	maxSplitPendingTotalChunks = 1024
+	maxSplitPendingTotalBytes  = 32 << 20
+	maxSplitSessions           = 4096
+	splitIdleTimeout           = 30 * time.Second
+)
+
+var (
+	errSplitPendingLimit     = errors.New("split pending limit exceeded")
+	errSplitSessionLimit     = errors.New("split session limit exceeded")
+	errSplitSessionClosed    = errors.New("split session is closed")
+	errSplitSequenceConflict = errors.New("split sequence conflict")
+	errSplitSyncBufFull      = errors.New("split upstream buffer is full")
 )
 
 // syncBuf is a minimal thread-safe in-memory ReadWriteCloser so POST uplink
@@ -30,14 +46,34 @@ func newSyncBuf() *syncBuf {
 }
 
 func (b *syncBuf) Write(p []byte) (int, error) {
+	if err := b.writeBatch([][]byte{p}); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (b *syncBuf) writeBatch(chunks [][]byte) error {
+	total := 0
+	for _, chunk := range chunks {
+		total += len(chunk)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
-		return 0, io.ErrClosedPipe
+		return io.ErrClosedPipe
 	}
-	n, err := b.buf.Write(p)
-	b.cond.Signal()
-	return n, err
+	if total > maxSplitSyncBufBytes-b.buf.Len() {
+		return errSplitSyncBufFull
+	}
+	for _, chunk := range chunks {
+		if _, err := b.buf.Write(chunk); err != nil {
+			return err
+		}
+	}
+	if total > 0 {
+		b.cond.Signal()
+	}
+	return nil
 }
 
 func (b *syncBuf) Read(p []byte) (int, error) {
@@ -61,37 +97,50 @@ func (b *syncBuf) Close() error {
 }
 
 type splitSession struct {
-	id      string
-	mu      sync.Mutex
-	up      *syncBuf
-	nextSeq uint32
-	pending map[uint32][]byte
-	finSeq  *uint32
-	closed  bool
-	touched time.Time
+	id           string
+	mu           sync.Mutex
+	up           io.ReadWriteCloser
+	nextSeq      uint32
+	pending      map[uint32][]byte
+	pendingBytes int
+	finSeq       *uint32
+	activeGETs   int
+	closed       bool
+	finished     bool
+	touched      time.Time
 }
 
-func (s *Server) getOrCreateSplit(id string) *splitSession {
+func (s *Server) getOrCreateSplit(id string) (*splitSession, error) {
 	s.splitMu.Lock()
 	defer s.splitMu.Unlock()
+	return s.getOrCreateSplitLocked(id, time.Now())
+}
+
+func (s *Server) getOrCreateSplitLocked(id string, now time.Time) (*splitSession, error) {
 	if s.splitSessions == nil {
 		s.splitSessions = make(map[string]*splitSession)
 	}
-	now := time.Now()
 	for k, v := range s.splitSessions {
 		v.mu.Lock()
-		expired := now.Sub(v.touched) > splitIdleTimeout
+		expired := v.activeGETs == 0 && now.Sub(v.touched) > splitIdleTimeout
+		pendingBytes := v.pendingBytes
+		pendingChunks := len(v.pending)
+		if expired {
+			v.closed = true
+		}
 		v.mu.Unlock()
 		if expired {
 			_ = v.up.Close()
+			s.splitPendingBytes -= int64(pendingBytes)
+			s.splitPendingChunks -= pendingChunks
 			delete(s.splitSessions, k)
 		}
 	}
 	if ss, ok := s.splitSessions[id]; ok {
-		ss.mu.Lock()
-		ss.touched = now
-		ss.mu.Unlock()
-		return ss
+		return ss, nil
+	}
+	if len(s.splitSessions) >= maxSplitSessions {
+		return nil, errSplitSessionLimit
 	}
 	ss := &splitSession{
 		id:      id,
@@ -100,70 +149,168 @@ func (s *Server) getOrCreateSplit(id string) *splitSession {
 		touched: now,
 	}
 	s.splitSessions[id] = ss
-	return ss
+	return ss, nil
+}
+
+func (s *Server) attachSplit(id string) (*splitSession, error) {
+	s.splitMu.Lock()
+	defer s.splitMu.Unlock()
+	now := time.Now()
+	ss, err := s.getOrCreateSplitLocked(id, now)
+	if err != nil {
+		return nil, err
+	}
+	ss.mu.Lock()
+	ss.activeGETs++
+	ss.touched = now
+	ss.mu.Unlock()
+	return ss, nil
 }
 
 func (s *Server) removeSplit(id string, ss *splitSession) {
-	ss.mu.Lock()
-	ss.closed = true
-	_ = ss.up.Close()
-	ss.mu.Unlock()
-
 	s.splitMu.Lock()
-	if cur, ok := s.splitSessions[id]; ok && cur == ss {
-		delete(s.splitSessions, id)
+	ss.mu.Lock()
+	if ss.activeGETs > 0 {
+		ss.activeGETs--
 	}
+	if ss.activeGETs == 0 {
+		ss.closed = true
+		_ = ss.up.Close()
+		s.splitPendingBytes -= int64(ss.pendingBytes)
+		s.splitPendingChunks -= len(ss.pending)
+		ss.pendingBytes = 0
+		ss.pending = nil
+		if cur, ok := s.splitSessions[id]; ok && cur == ss {
+			delete(s.splitSessions, id)
+		}
+	}
+	ss.mu.Unlock()
 	s.splitMu.Unlock()
 }
 
-func (ss *splitSession) pushChunk(seq uint32, data []byte, isFin bool) {
+func (s *Server) pushSplitChunk(id string, seq uint32, data []byte, isFin bool) error {
+	s.splitMu.Lock()
+	defer s.splitMu.Unlock()
+	previous := s.splitSessions[id]
+	ss, err := s.getOrCreateSplitLocked(id, time.Now())
+	if err != nil {
+		return err
+	}
+	created := previous != ss
 	ss.mu.Lock()
-	if ss.closed {
-		ss.mu.Unlock()
-		return
-	}
-	ss.touched = time.Now()
-	if seq >= ss.nextSeq {
-		if len(data) > 0 {
-			cp := make([]byte, len(data))
-			copy(cp, data)
-			ss.pending[seq] = cp
-		} else if _, exists := ss.pending[seq]; !exists {
-			ss.pending[seq] = nil
+	defer ss.mu.Unlock()
+	beforeBytes := ss.pendingBytes
+	beforeChunks := len(ss.pending)
+	if err := ss.pushChunkLocked(seq, data, isFin, s.splitPendingBytes, s.splitPendingChunks); err != nil {
+		if created && len(ss.pending) == 0 && ss.activeGETs == 0 {
+			delete(s.splitSessions, id)
 		}
+		return err
 	}
+	s.splitPendingBytes += int64(ss.pendingBytes - beforeBytes)
+	s.splitPendingChunks += len(ss.pending) - beforeChunks
+	return nil
+}
+
+func (ss *splitSession) pushChunk(seq uint32, data []byte, isFin bool) error {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	return ss.pushChunkLocked(seq, data, isFin, int64(ss.pendingBytes), len(ss.pending))
+}
+
+func (ss *splitSession) pushChunkLocked(seq uint32, data []byte, isFin bool, totalPendingBytes int64, totalPendingChunks int) error {
+	if ss.closed {
+		return errSplitSessionClosed
+	}
+	if ss.finished {
+		return errSplitSessionClosed
+	}
+	if seq < ss.nextSeq {
+		if isFin {
+			return errSplitSequenceConflict
+		}
+		ss.touched = time.Now()
+		return nil
+	}
+	gap := seq - ss.nextSeq
+	if gap > maxSplitPendingGap {
+		return errSplitPendingLimit
+	}
+	if ss.finSeq != nil && seq > *ss.finSeq {
+		return errSplitSequenceConflict
+	}
+	if isFin && ss.finSeq != nil && *ss.finSeq != seq {
+		return errSplitSequenceConflict
+	}
+	if seq > ss.nextSeq {
+		if _, exists := ss.pending[seq]; exists {
+			return errSplitSequenceConflict
+		}
+		if len(ss.pending) >= maxSplitPendingChunks || len(data) > maxSplitPendingBytes-ss.pendingBytes || totalPendingChunks >= maxSplitPendingTotalChunks || totalPendingBytes+int64(len(data)) > maxSplitPendingTotalBytes {
+			return errSplitPendingLimit
+		}
+		ss.touched = time.Now()
+		cp := append([]byte(nil), data...)
+		ss.pending[seq] = cp
+		ss.pendingBytes += len(cp)
+		if isFin {
+			f := seq
+			ss.finSeq = &f
+		}
+		return nil
+	}
+
+	finSeq := ss.finSeq
 	if isFin {
 		f := seq
-		ss.finSeq = &f
+		finSeq = &f
 	}
-	var toWrite [][]byte
-	closeAfter := false
-	for {
-		chunk, ok := ss.pending[ss.nextSeq]
-		if !ok {
-			break
-		}
-		delete(ss.pending, ss.nextSeq)
-		if len(chunk) > 0 {
+	toWrite := make([][]byte, 0, len(ss.pending)+1)
+	if len(data) > 0 {
+		toWrite = append(toWrite, data)
+	}
+	consumeSeqs := make([]uint32, 0, len(ss.pending))
+	nextSeq := seq + 1
+	closeAfter := finSeq != nil && seq == *finSeq
+	if !closeAfter {
+		for {
+			chunk, ok := ss.pending[nextSeq]
+			if !ok {
+				break
+			}
 			toWrite = append(toWrite, chunk)
-		}
-		if ss.finSeq != nil && ss.nextSeq == *ss.finSeq {
-			closeAfter = true
-			ss.nextSeq++
-			break
-		}
-		ss.nextSeq++
-	}
-	ss.mu.Unlock()
-
-	for _, b := range toWrite {
-		if _, err := ss.up.Write(b); err != nil {
-			return
+			consumeSeqs = append(consumeSeqs, nextSeq)
+			if finSeq != nil && nextSeq == *finSeq {
+				closeAfter = true
+				nextSeq++
+				break
+			}
+			nextSeq++
 		}
 	}
+	if batch, ok := ss.up.(interface{ writeBatch([][]byte) error }); ok {
+		if err := batch.writeBatch(toWrite); err != nil {
+			return err
+		}
+	} else {
+		for _, b := range toWrite {
+			if _, err := ss.up.Write(b); err != nil {
+				return err
+			}
+		}
+	}
+	ss.touched = time.Now()
+	for _, consumed := range consumeSeqs {
+		ss.pendingBytes -= len(ss.pending[consumed])
+		delete(ss.pending, consumed)
+	}
+	ss.nextSeq = nextSeq
+	ss.finSeq = finSeq
 	if closeAfter {
+		ss.finished = true
 		_ = ss.up.Close()
 	}
+	return nil
 }
 
 func (s *Server) handleSplit(w http.ResponseWriter, r *http.Request, sid string) {
@@ -184,15 +331,29 @@ func (s *Server) handleSplit(w http.ResponseWriter, r *http.Request, sid string)
 			return
 		}
 		isFin := r.URL.Query().Get("fin") == "1"
-		ss := s.getOrCreateSplit(sid)
-		ss.pushChunk(uint32(seq64), data, isFin)
+		if err := s.pushSplitChunk(sid, uint32(seq64), data, isFin); err != nil {
+			status := http.StatusConflict
+			if errors.Is(err, errSplitPendingLimit) || errors.Is(err, errSplitSessionLimit) || errors.Is(err, errSplitSyncBufFull) {
+				status = http.StatusTooManyRequests
+			}
+			if errors.Is(err, errSplitSyncBufFull) {
+				w.Header().Set("Retry-After", "0")
+			}
+			http.Error(w, err.Error(), status)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
 	if r.Method == http.MethodGet {
-		ss := s.getOrCreateSplit(sid)
+		ss, err := s.attachSplit(sid)
+		if err != nil {
+			status := http.StatusTooManyRequests
+			http.Error(w, err.Error(), status)
+			return
+		}
 		defer s.removeSplit(sid, ss)
 
 		w.Header().Set("X-Accel-Buffering", "no")
