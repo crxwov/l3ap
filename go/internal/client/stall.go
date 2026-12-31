@@ -17,6 +17,7 @@ var ErrStalled16K = errors.New("l3ap: stream stalled in 16KB freeze zone")
 
 // StallGuardReader wraps a stream body and trips onStall + closes the reader
 // if a Read blocks longer than limit while totalRead is in the 8–32 KB DPI freeze zone.
+// A per-read done flag prevents a late timer callback from aborting an active Read.
 type StallGuardReader struct {
 	rc        io.ReadCloser
 	limit     time.Duration
@@ -39,9 +40,10 @@ func (s *StallGuardReader) Read(p []byte) (int, error) {
 	}
 	cur := s.totalRead.Load()
 	var timer *time.Timer
+	var readDone atomic.Bool
 	if cur >= stallZoneMinBytes && cur <= stallZoneMaxBytes {
 		timer = time.AfterFunc(s.limit, func() {
-			if s.closed.Load() {
+			if s.closed.Load() || readDone.Load() {
 				return
 			}
 			if s.stalled.CompareAndSwap(false, true) {
@@ -53,6 +55,7 @@ func (s *StallGuardReader) Read(p []byte) (int, error) {
 		})
 	}
 	n, err := s.rc.Read(p)
+	readDone.Store(true)
 	if timer != nil {
 		timer.Stop()
 	}
