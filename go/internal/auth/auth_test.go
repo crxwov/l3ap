@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/binary"
 	"strings"
 	"testing"
 )
@@ -114,5 +115,60 @@ func TestGateChecks(t *testing.T) {
 	}
 	if _, ok := gate.Inspect("POST", "/api/v1/sync", multi, now); !ok {
 		t.Fatal("valid cookie inside multi-cookie header should pass")
+	}
+}
+
+func TestGateBoundsSessionsWithoutEvictingActiveSessions(t *testing.T) {
+	const capacity = 4096
+	psk := testPSK(t)
+	kr, err := NewKeyRing(psk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate, err := NewGate(psk, "/api/v1/sync", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := uint32(1700000100)
+	sessionID := func(n uint32) (id [SessionIDLen]byte) {
+		binary.BigEndian.PutUint32(id[SessionIDLen-4:], n)
+		return id
+	}
+	inspect := func(n uint32, epoch, when uint32) bool {
+		t.Helper()
+		cookie, err := kr.IssueCookieHeader(sessionID(n), 0, epoch, when)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ok := gate.Inspect("POST", "/api/v1/sync", cookie, when)
+		return ok
+	}
+
+	for i := uint32(0); i < capacity-1; i++ {
+		entry := &sessionEntry{lastSeenSec: now}
+		entry.laneSeen[0] = true
+		entry.laneEpoch[0] = 1
+		entry.laneMask[0] = 1
+		gate.sessions[sessionID(i)] = entry
+	}
+	if !inspect(capacity-1, 1, now) || len(gate.sessions) != capacity {
+		t.Fatal("the last available session slot should be admitted")
+	}
+	if !inspect(0, 2, now+1) {
+		t.Fatal("an existing session should remain usable at capacity")
+	}
+	if inspect(capacity, 1, now+1) || len(gate.sessions) != capacity {
+		t.Fatal("a new session should be rejected without evicting active sessions")
+	}
+
+	when := now + SessionIdle + 1
+	if !inspect(capacity, 1, when) {
+		t.Fatal("an expired session slot should be reusable")
+	}
+	if len(gate.sessions) != 2 {
+		t.Fatalf("session count after pruning = %d, want the live and new sessions", len(gate.sessions))
+	}
+	if inspect(0, 1, when) || !inspect(0, 3, when) {
+		t.Fatal("the retained session must keep its epoch history")
 	}
 }

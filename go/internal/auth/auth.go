@@ -26,9 +26,11 @@ const (
 	AuthSkewSec   = 30
 	ReplayCap     = 1024
 	SessionIdle   = 600
-	CookieName    = "__Host-sid"
-	infoToken     = "l3ap/2/token-mac"
-	infoMask      = "l3ap/2/token-mask"
+	// SessionCap limits retained sessions; new sessions are rejected while all slots are live.
+	SessionCap = 4096
+	CookieName = "__Host-sid"
+	infoToken  = "l3ap/2/token-mac"
+	infoMask   = "l3ap/2/token-mask"
 )
 
 var (
@@ -187,6 +189,7 @@ type Gate struct {
 	replay       [ReplayCap]replayEntry
 	replayCursor int
 	sessions     map[[SessionIDLen]byte]*sessionEntry
+	lastPruneSec uint32
 	rejected     uint64
 }
 
@@ -250,6 +253,21 @@ func (g *Gate) Inspect(method, path, cookieHeader string, nowSec uint32) (BindTo
 		if !g.allowAnyLane && tok.Lane != 0 {
 			g.rejected++
 			return BindToken{}, false
+		}
+		if len(g.sessions) >= SessionCap {
+			// Expiration has one-second resolution, so scan at most once per second.
+			if g.lastPruneSec != nowSec {
+				for id, s := range g.sessions {
+					if nowSec > s.lastSeenSec && nowSec-s.lastSeenSec > SessionIdle {
+						delete(g.sessions, id)
+					}
+				}
+				g.lastPruneSec = nowSec
+			}
+			if len(g.sessions) >= SessionCap {
+				g.rejected++
+				return BindToken{}, false
+			}
 		}
 		sess = &sessionEntry{
 			id:          tok.SessionID,
