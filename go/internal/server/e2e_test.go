@@ -481,6 +481,14 @@ func TestTCPProxyMidStreamResume(t *testing.T) {
 	if len(first)+len(rest) != total {
 		t.Fatalf("expected %d bytes across TCP migration, got %d", total, len(first)+len(rest))
 	}
+	received := make([]byte, 0, total)
+	received = append(received, first...)
+	received = append(received, rest...)
+	for i, got := range received {
+		if want := byte(i % 251); got != want {
+			t.Fatalf("byte %d across TCP migration = %d, want %d", i, got, want)
+		}
+	}
 }
 
 func TestMachinist4TierLadderFailover(t *testing.T) {
