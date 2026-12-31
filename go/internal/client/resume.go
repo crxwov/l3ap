@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -178,10 +179,10 @@ func (r *ResumeReader) Read(p []byte) (int, error) {
 		}
 		r.retries++
 		if rerr := r.resumeOnBackup(); rerr != nil {
-			if err != nil {
-				return 0, err
-			}
-			return 0, rerr
+			return 0, errors.Join(
+				fmt.Errorf("stream read failed: %w", err),
+				fmt.Errorf("resume failed: %w", rerr),
+			)
 		}
 	}
 }
