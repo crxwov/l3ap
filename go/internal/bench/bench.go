@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"sort"
 	"strings"
@@ -23,6 +24,7 @@ type Options struct {
 	DownloadBytes uint64
 	UploadBytes   uint64
 	Streams       int
+	UDPTarget     string
 }
 
 func DefaultOptions() Options {
@@ -64,13 +66,23 @@ type LaneReport struct {
 }
 
 type Report struct {
-	ServerAddr string        `json:"server_addr"`
-	ServerName string        `json:"server_name"`
-	Frag       bool          `json:"frag"`
-	Probes     []ProbeResult `json:"probes"`
-	H3         LaneReport    `json:"h3"`
-	H2         LaneReport    `json:"h2"`
-	Split      LaneReport    `json:"split"`
+	ServerAddr string         `json:"server_addr"`
+	ServerName string         `json:"server_name"`
+	Frag       bool           `json:"frag"`
+	Probes     []ProbeResult  `json:"probes"`
+	UDPEcho    *UDPEchoResult `json:"udp_echo,omitempty"`
+	H3         LaneReport     `json:"h3"`
+	H2         LaneReport     `json:"h2"`
+	Split      LaneReport     `json:"split"`
+}
+
+type UDPEchoResult struct {
+	Target       string  `json:"target"`
+	Lane         string  `json:"lane,omitempty"`
+	RTTMs        float64 `json:"rtt_ms,omitempty"`
+	PayloadBytes int     `json:"payload_bytes,omitempty"`
+	OK           bool    `json:"ok"`
+	Error        string  `json:"error,omitempty"`
 }
 
 func Run(ctx context.Context, cli *client.Client, tunnelPath string, opts Options) Report {
@@ -80,10 +92,153 @@ func Run(ctx context.Context, cli *client.Client, tunnelPath string, opts Option
 		Frag:       cli.FragConfig().Enabled,
 	}
 	rep.Probes = runProbes(ctx, cli, tunnelPath)
+	if opts.UDPTarget != "" {
+		rep.UDPEcho = runUDPEcho(ctx, cli, opts.UDPTarget)
+	}
 	rep.H3 = runLane(ctx, cli, client.LaneH3, "h3", opts)
 	rep.H2 = runLane(ctx, cli, client.LaneH2, "h2", opts)
 	rep.Split = runLane(ctx, cli, client.LaneSplit, "split", opts)
 	return rep
+}
+
+type udpDialer interface {
+	DialUDP(context.Context) (*client.TunnelStream, error)
+}
+
+func runUDPEcho(ctx context.Context, cli udpDialer, target string) *UDPEchoResult {
+	result := &UDPEchoResult{Target: target}
+	payload := []byte(fmt.Sprintf("l3ap-udp-echo-%d", time.Now().UnixNano()))
+	request, err := encodeUDPFrame(target, payload)
+	if err != nil {
+		result.Error = err.Error()
+		return result
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tunnel, err := cli.DialUDP(probeCtx)
+	if err != nil {
+		result.Error = fmt.Sprintf("open UDP relay: %v", err)
+		return result
+	}
+	stopOnCancel := context.AfterFunc(probeCtx, func() {
+		_ = tunnel.Writer.Close()
+		_ = tunnel.Reader.Close()
+	})
+	defer stopOnCancel()
+	defer tunnel.Reader.Close()
+	defer tunnel.Writer.Close()
+
+	started := time.Now()
+	if err := writeFull(tunnel.Writer, request); err != nil {
+		result.Error = fmt.Sprintf("send UDP probe: %v", err)
+		return result
+	}
+	_, echoed, err := readUDPFrame(tunnel.Reader)
+	if err != nil {
+		result.Error = fmt.Sprintf("read UDP echo: %v", err)
+		return result
+	}
+	result.RTTMs = round2(float64(time.Since(started).Microseconds()) / 1000.0)
+	result.PayloadBytes = len(payload)
+	result.Lane = laneName(tunnel.Lane)
+	if !bytes.Equal(echoed, payload) {
+		result.Error = fmt.Sprintf("UDP target did not echo probe payload (received %d bytes)", len(echoed))
+		return result
+	}
+	result.OK = true
+	return result
+}
+
+func encodeUDPFrame(target string, payload []byte) ([]byte, error) {
+	if len(payload) > 65535 {
+		return nil, fmt.Errorf("UDP payload exceeds 65535 bytes")
+	}
+	addr, err := client.EncodeTargetAddr(target)
+	if err != nil {
+		return nil, err
+	}
+	frame := make([]byte, 0, len(addr)+2+len(payload))
+	frame = append(frame, addr...)
+	var size [2]byte
+	binary.BigEndian.PutUint16(size[:], uint16(len(payload)))
+	frame = append(frame, size[:]...)
+	frame = append(frame, payload...)
+	return frame, nil
+}
+
+func readUDPFrame(r io.Reader) (string, []byte, error) {
+	var atyp [1]byte
+	if _, err := io.ReadFull(r, atyp[:]); err != nil {
+		return "", nil, err
+	}
+
+	var host string
+	switch atyp[0] {
+	case server.AddrIPv4:
+		var ip [4]byte
+		if _, err := io.ReadFull(r, ip[:]); err != nil {
+			return "", nil, err
+		}
+		host = net.IP(ip[:]).String()
+	case server.AddrIPv6:
+		var ip [16]byte
+		if _, err := io.ReadFull(r, ip[:]); err != nil {
+			return "", nil, err
+		}
+		host = net.IP(ip[:]).String()
+	case server.AddrDomain:
+		var n [1]byte
+		if _, err := io.ReadFull(r, n[:]); err != nil {
+			return "", nil, err
+		}
+		name := make([]byte, int(n[0]))
+		if _, err := io.ReadFull(r, name); err != nil {
+			return "", nil, err
+		}
+		host = string(name)
+	default:
+		return "", nil, fmt.Errorf("invalid UDP address type 0x%02x", atyp[0])
+	}
+
+	var tail [4]byte
+	if _, err := io.ReadFull(r, tail[:]); err != nil {
+		return "", nil, err
+	}
+	port := binary.BigEndian.Uint16(tail[:2])
+	length := int(binary.BigEndian.Uint16(tail[2:]))
+	payload := make([]byte, length)
+	if _, err := io.ReadFull(r, payload); err != nil {
+		return "", nil, err
+	}
+	return net.JoinHostPort(host, fmt.Sprint(port)), payload, nil
+}
+
+func writeFull(w io.Writer, p []byte) error {
+	for len(p) > 0 {
+		n, err := w.Write(p)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return io.ErrShortWrite
+		}
+		p = p[n:]
+	}
+	return nil
+}
+
+func laneName(lane uint8) string {
+	switch lane {
+	case client.LaneH3:
+		return "h3"
+	case client.LaneH2:
+		return "h2"
+	case client.LaneSplit:
+		return "split"
+	default:
+		return fmt.Sprintf("lane%d", lane)
+	}
 }
 
 func runProbes(ctx context.Context, cli *client.Client, tunnelPath string) []ProbeResult {
@@ -367,6 +522,13 @@ func FormatSummary(r Report) string {
 	}
 	if allProbes {
 		fmt.Fprintf(&b, "  probes: %d/%d ok (decoy parity + replay rejected)\n", len(r.Probes), len(r.Probes))
+	}
+	if r.UDPEcho != nil {
+		if r.UDPEcho.OK {
+			fmt.Fprintf(&b, "  udp relay echo: ok lane=%s rtt=%.2fms target=%s payload=%dB\n", r.UDPEcho.Lane, r.UDPEcho.RTTMs, r.UDPEcho.Target, r.UDPEcho.PayloadBytes)
+		} else {
+			fmt.Fprintf(&b, "  udp relay echo: FAIL target=%s err=%s\n", r.UDPEcho.Target, r.UDPEcho.Error)
+		}
 	}
 	for _, lr := range []LaneReport{r.H3, r.H2, r.Split} {
 		if lr.Error != "" && lr.DownMbps == 0 && lr.RTTAvgMs == 0 {

@@ -117,12 +117,12 @@ func runClient(args []string) {
 		log.Fatal("--server is required")
 	}
 	cli, err := client.New(client.Config{
-		ServerAddr:  *addr,
-		ServerName:  *sni,
-		TunnelPath:  *path,
-		PSKHex:      resolvePSK(*psk),
-		InsecureTLS: *insecure,
-		LaneMode:    *lane,
+		ServerAddr:    *addr,
+		ServerName:    *sni,
+		TunnelPath:    *path,
+		PSKHex:        resolvePSK(*psk),
+		InsecureTLS:   *insecure,
+		LaneMode:      *lane,
 		FragEnabled:   *fragOn,
 		HopPorts:      parseHopPorts(*hopPorts),
 		CascadeAddr:   *cascade,
@@ -183,6 +183,7 @@ func runBench(args []string) {
 	downMB := fs.Int("down-mb", 16, "download size in MiB per lane")
 	upMB := fs.Int("up-mb", 8, "upload size in MiB per lane")
 	streams := fs.Int("streams", 4, "concurrent download streams per lane")
+	udpTarget := fs.String("udp-target", "", "optional UDP echo target host:port to verify the UDP relay")
 	jsonOut := fs.Bool("json", false, "print JSON output")
 	_ = fs.Parse(args)
 
@@ -190,12 +191,12 @@ func runBench(args []string) {
 		log.Fatal("--server is required")
 	}
 	cli, err := client.New(client.Config{
-		ServerAddr:  *addr,
-		ServerName:  *sni,
-		TunnelPath:  *path,
-		PSKHex:      resolvePSK(*psk),
-		InsecureTLS: *insecure,
-		LaneMode:    "auto",
+		ServerAddr:    *addr,
+		ServerName:    *sni,
+		TunnelPath:    *path,
+		PSKHex:        resolvePSK(*psk),
+		InsecureTLS:   *insecure,
+		LaneMode:      "auto",
 		FragEnabled:   *fragOn,
 		HopPorts:      parseHopPorts(*hopPorts),
 		CascadeAddr:   *cascade,
@@ -213,6 +214,7 @@ func runBench(args []string) {
 		DownloadBytes: uint64(*downMB) * 1024 * 1024,
 		UploadBytes:   uint64(*upMB) * 1024 * 1024,
 		Streams:       *streams,
+		UDPTarget:     *udpTarget,
 	}
 	rep := bench.Run(context.Background(), cli, *path, opts)
 	if *jsonOut {

@@ -86,13 +86,35 @@ func TestEndToEndH3H2AndSOCKS5(t *testing.T) {
 	}
 	defer cli.Close()
 
+	udpEcho, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udpEcho.Close()
+	go func() {
+		buf := make([]byte, 1024)
+		for {
+			n, addr, err := udpEcho.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			if _, err := udpEcho.WriteToUDP(buf[:n], addr); err != nil {
+				return
+			}
+		}
+	}()
+
 	rep := bench.Run(context.Background(), cli, "/api/v1/sync", bench.Options{
 		EchoCount:     10,
 		DownloadBytes: 512 * 1024,
 		UploadBytes:   256 * 1024,
 		Streams:       4,
+		UDPTarget:     udpEcho.LocalAddr().String(),
 	})
 	t.Log("\n" + bench.FormatSummary(rep))
+	if rep.UDPEcho == nil || !rep.UDPEcho.OK {
+		t.Fatalf("UDP relay echo failed: %+v", rep.UDPEcho)
+	}
 
 	ua := srv.LastUserAgent()
 	if !strings.Contains(ua, "Chrome/") || strings.Contains(ua, "Go-http-client") || strings.Contains(strings.ToLower(ua), "l3ap") {
@@ -502,15 +524,15 @@ func TestMachinist4TierLadderFailover(t *testing.T) {
 
 	// Case 1: Direct dead (127.0.0.1:1), Cascade alive -> must promote TierCascadeH2.
 	cliCascade, err := client.New(client.Config{
-		ServerAddr:   "127.0.0.1:1",
-		ServerName:   "localhost",
-		CascadeAddr:  srv.Addr(),
-		CascadeSNI:   "localhost",
-		TunnelPath:   "/api/v1/sync",
-		PSKHex:       pskHex,
-		InsecureTLS:  true,
-		LaneMode:     "auto",
-		FragEnabled:  false,
+		ServerAddr:  "127.0.0.1:1",
+		ServerName:  "localhost",
+		CascadeAddr: srv.Addr(),
+		CascadeSNI:  "localhost",
+		TunnelPath:  "/api/v1/sync",
+		PSKHex:      pskHex,
+		InsecureTLS: true,
+		LaneMode:    "auto",
+		FragEnabled: false,
 	})
 	if err != nil {
 		t.Fatal(err)
