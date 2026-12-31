@@ -1143,7 +1143,9 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
                 size_t keep = size_t(plen - overlap);
                 std::memcpy(ev.data, data + 16 + overlap, keep);
                 st.rx_next += keep;
-                st.rx_bytes_since_open += uint32_t(keep);
+                // The stall detector only needs to know whether the stream passed its upper bound.
+                st.rx_bytes_since_open = uint32_t(std::min<uint64_t>(
+                    uint64_t(st.rx_bytes_since_open) + keep, uint64_t(stall_high_bytes) + 1));
                 ev.kind = DeliveredEvent::Kind::StreamData;
                 ev.id = sid;
                 ev.offset = off + overlap;
@@ -1174,7 +1176,8 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
             }
             if (plen) std::memcpy(ev.data, data + 16, plen);
             st.rx_next += plen;
-            st.rx_bytes_since_open += plen;
+            st.rx_bytes_since_open = uint32_t(std::min<uint64_t>(
+                uint64_t(st.rx_bytes_since_open) + plen, uint64_t(stall_high_bytes) + 1));
             bool new_fin = (flags & static_cast<uint8_t>(StreamFlag::Fin)) && !st.rx_fin_seen;
             if (new_fin) {
                 st.rx_fin_seen = true;

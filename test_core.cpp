@@ -2,6 +2,7 @@
 #include "crypto.hpp"
 #include "decoy.hpp"
 #include "l3ap.hpp"
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -922,6 +923,46 @@ void test_review_fixes_1_to_5() {
     assert(!sb_bad.receive(bad_probe, sizeof(bad_probe), 0, 10, ev));
 }
 
+void test_long_stream_does_not_wrap_stall_counter() {
+    // Both contiguous and overlapping data must stay past the stall window
+    // after receiving more than 4 GiB, without allocating a 4 GiB buffer.
+    for (bool overlapping : {true, false}) {
+        uint8_t key[psk_len]{};
+        uint8_t sid[session_id_len]{};
+        Session session;
+        session.init_auth(key, sid, false);
+        assert(session.register_lane(0, LaneKind::H3Udp, 1, 0));
+        assert(session.register_lane(1, LaneKind::H2Tcp, 1, 0));
+        Frame out{};
+        assert(session.open_stream(1, 0, out));
+        const uint8_t byte = 0;
+        assert(session.send_stream(1, &byte, 1, 0, 0, out));
+
+        Frame in{};
+        in.data[0] = static_cast<uint8_t>(FrameType::StreamData);
+        in.data[4] = 1;
+        const uint64_t target = (uint64_t{1} << 32) + 16384;
+        uint64_t received = 0;
+        DeliveredEvent ev{};
+        while (received < target) {
+            const unsigned overlap = overlapping && received ? 1 : 0;
+            const uint16_t chunk = uint16_t(std::min<uint64_t>(target - received, max_chunk - overlap));
+            const uint64_t offset = received - overlap;
+            for (unsigned j = 0; j < 8; ++j) in.data[12 - j] = uint8_t(offset >> (j * 8));
+            in.data[13] = received ? 0 : static_cast<uint8_t>(StreamFlag::Open);
+            in.data[14] = uint8_t((chunk + overlap) >> 8);
+            in.data[15] = uint8_t(chunk + overlap);
+            assert(session.receive(in.data, 16 + chunk + overlap, 0, 1, ev));
+            assert(ev.size == chunk);
+            received += chunk;
+        }
+        assert(session.stream_rx_offset(1) == target);
+        session.poll(1201, out);
+        assert(session.lane_stats(0).stall_16k_count == 0);
+        assert(session.active_lane() == 0);
+    }
+}
+
 int main() {
     static_assert(sizeof(Session) <= 4096, "Session must stay stack-safe on 1MB Windows stacks");
     test_crypto_vectors();
@@ -933,6 +974,7 @@ int main() {
     test_review_defects_1_to_6();
     test_review_items_a_to_d();
     test_review_fixes_1_to_5();
+    test_long_stream_does_not_wrap_stall_counter();
     std::printf("l3ap/2 core OK (sizeof(Session)=%zu)\n", sizeof(Session));
     return 0;
 }
