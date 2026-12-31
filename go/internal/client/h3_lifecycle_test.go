@@ -7,7 +7,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -148,4 +152,179 @@ func testProtectedH3ConnectionClose(t *testing.T, closePeer bool) {
 		}
 	}
 	requirePacketConnClosed(t, pc)
+}
+
+func TestH3HopDestinationsUseDistinctUDPPortsAndCloseSockets(t *testing.T) {
+	for _, protected := range []bool{false, true} {
+		name := "without-protector"
+		if protected {
+			name = "with-protector"
+		}
+		t.Run(name, func(t *testing.T) {
+			testH3HopDestinationsUseDistinctUDPPortsAndCloseSockets(t, protected)
+		})
+	}
+}
+
+func testH3HopDestinationsUseDistinctUDPPortsAndCloseSockets(t *testing.T, protected bool) {
+	t.Helper()
+	certSource := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer certSource.Close()
+	baseAddr := startH3SourcePortServer(t, certSource.TLS)
+	hopAddr := startH3SourcePortServer(t, certSource.TLS)
+	_, hopPortString, err := net.SplitHostPort(hopAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hopPort, err := strconv.Atoi(hopPortString)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hopAddr == baseAddr {
+		t.Fatal("base and hop destinations unexpectedly share an address")
+	}
+
+	var protectCalls atomic.Int32
+	var protectFD func(int) bool
+	if protected {
+		protectFD = func(int) bool {
+			protectCalls.Add(1)
+			return true
+		}
+	}
+	cli, err := New(Config{
+		ServerAddr:  baseAddr,
+		ServerName:  "localhost",
+		PSKHex:      strings.Repeat("00", 32),
+		InsecureTLS: true,
+		LaneMode:    "h3",
+		HopPorts:    []int{hopPort},
+		ProtectFD:   protectFD,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	if cli.h3Tr.Dial == nil {
+		t.Fatal("configured hop destination did not enable per-destination H3 dialing")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	status, baseBody, err := cli.DoRawRequest(ctx, LaneH3, http.MethodGet, "/", nil, nil)
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("base H3 request failed: status=%d err=%v", status, err)
+	}
+	baseSource := parseUDPSourceAddr(t, baseBody)
+	hopResp, err := cli.OpenStream(ctx, LaneH3, strings.NewReader(""))
+	if err != nil {
+		t.Fatalf("hopped H3 request failed: %v", err)
+	}
+	hopBody, err := io.ReadAll(hopResp.Body)
+	_ = hopResp.Body.Close()
+	if err != nil {
+		t.Fatalf("read hopped H3 response: %v", err)
+	}
+	hopSource := parseUDPSourceAddr(t, hopBody)
+	if baseSource.Port == hopSource.Port {
+		t.Fatalf("base and hopped H3 connections reused UDP source port %d", baseSource.Port)
+	}
+	if protected && runtime.GOOS != "windows" && protectCalls.Load() < 2 {
+		t.Fatalf("ProtectFD called %d times for base and hop dials, want at least 2", protectCalls.Load())
+	}
+
+	// Some platforms allow a second wildcard UDP bind while the original socket
+	// is active. Check release only where the OS confirms the source port is busy.
+	baseWasBound := !udpSourcePortBindable(baseSource)
+	hopWasBound := !udpSourcePortBindable(hopSource)
+	cli.Close()
+	if baseWasBound {
+		requireUDPSourcePortReleased(t, baseSource)
+	}
+	if hopWasBound {
+		requireUDPSourcePortReleased(t, hopSource)
+	}
+}
+
+func startH3SourcePortServer(t *testing.T, tlsConfig *tls.Config) string {
+	t.Helper()
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverTLS := tlsConfig.Clone()
+	serverTLS.NextProtos = []string{http3.NextProtoH3}
+	srv := &http3.Server{
+		TLSConfig: serverTLS,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.WriteString(w, r.RemoteAddr)
+		}),
+	}
+	go func() { _ = srv.Serve(pc) }()
+	t.Cleanup(func() {
+		_ = srv.Close()
+		_ = pc.Close()
+	})
+	return pc.LocalAddr().String()
+}
+
+func parseUDPSourceAddr(t *testing.T, body []byte) *net.UDPAddr {
+	t.Helper()
+	host, portString, err := net.SplitHostPort(string(body))
+	if err != nil {
+		t.Fatalf("parse H3 response source address %q: %v", body, err)
+	}
+	port, err := strconv.Atoi(portString)
+	if err != nil {
+		t.Fatalf("parse H3 response source port %q: %v", portString, err)
+	}
+	return &net.UDPAddr{IP: net.ParseIP(host), Port: port}
+}
+
+func udpSourcePortBindable(addr *net.UDPAddr) bool {
+	pc, err := net.ListenUDP("udp", addr)
+	if err != nil {
+		return false
+	}
+	_ = pc.Close()
+	return true
+}
+
+func requireUDPSourcePortReleased(t *testing.T, addr *net.UDPAddr) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if udpSourcePortBindable(addr) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("H3 UDP source port %d was not released after client close", addr.Port)
+}
+
+func TestH3TransportKeepsDefaultSocketSelectionWithoutHopping(t *testing.T) {
+	baseConfig := Config{
+		ServerAddr:  "127.0.0.1:443",
+		ServerName:  "localhost",
+		PSKHex:      strings.Repeat("00", 32),
+		InsecureTLS: true,
+	}
+	cli, err := New(baseConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cli.h3Tr.Dial != nil {
+		t.Fatal("non-hop client no longer uses the default H3 dialer")
+	}
+	cli.Close()
+
+	baseConfig.ProtectFD = func(int) bool { return true }
+	protected, err := New(baseConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer protected.Close()
+	if protected.h3Tr.Dial == nil {
+		t.Fatal("ProtectFD without hopping lost its custom H3 dialer")
+	}
 }

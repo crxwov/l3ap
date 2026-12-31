@@ -130,7 +130,9 @@ func New(cfg Config) (*Client, error) {
 		TLSClientConfig: h3TLS,
 		QUICConfig:      qcfg,
 	}
-	if cfg.ProtectFD != nil {
+	// Give each H3 authority its own UDP socket for port hopping, while keeping
+	// the protected socket path for Android clients without hopping too.
+	if cfg.ProtectFD != nil || len(cfg.HopPorts) > 0 {
 		lc := net.ListenConfig{Control: frag.ProtectControl(cfg.ProtectFD)}
 		h3Tr.Dial = func(ctx context.Context, addr string, tlsCfg *tls.Config, quicCfg *quic.Config) (*quic.Conn, error) {
 			pc, err := lc.ListenPacket(ctx, "udp", ":0")
