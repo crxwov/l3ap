@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -14,7 +15,9 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,6 +50,176 @@ func testCert(t *testing.T) tls.Certificate {
 		t.Fatal(err)
 	}
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+func reserveLoopbackUDPPort(t *testing.T) int {
+	t.Helper()
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := conn.LocalAddr().(*net.UDPAddr).Port
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+func TestBenchH3HopPortAfterBasePortProbes(t *testing.T) {
+	for _, protected := range []bool{false, true} {
+		name := "without-protector"
+		if protected {
+			name = "with-protector"
+		}
+		t.Run(name, func(t *testing.T) {
+			testBenchH3HopPortAfterBasePortProbes(t, protected)
+		})
+	}
+}
+
+func testBenchH3HopPortAfterBasePortProbes(t *testing.T, protected bool) {
+	t.Helper()
+	basePort := reserveLoopbackUDPPort(t)
+	hopPort := reserveLoopbackUDPPort(t)
+	if hopPort == basePort {
+		t.Fatal("reserved identical base and hop ports")
+	}
+	psk := make([]byte, 32)
+	if _, err := rand.Read(psk); err != nil {
+		t.Fatal(err)
+	}
+	pskHex := hex.EncodeToString(psk)
+	const tunnelPath = "/api/v1/sync"
+	srv, err := server.New(server.Config{
+		ListenHost:   "127.0.0.1",
+		ListenPort:   basePort,
+		HopPorts:     []int{hopPort},
+		TunnelPath:   tunnelPath,
+		PSKHex:       pskHex,
+		AllowAnyLane: true,
+		ShapeStreams: true,
+	}, testCert(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	var directProtectCalls atomic.Int32
+	var directProtectFD func(int) bool
+	if protected {
+		directProtectFD = func(int) bool {
+			directProtectCalls.Add(1)
+			return true
+		}
+	}
+	// Prove the extra listener works with a fresh H3 transport before sharing
+	// another transport across a base-port probe and a hopped-port request.
+	directHop, err := client.New(client.Config{
+		ServerAddr:  fmt.Sprintf("127.0.0.1:%d", hopPort),
+		ServerName:  "localhost",
+		TunnelPath:  tunnelPath,
+		PSKHex:      pskHex,
+		InsecureTLS: true,
+		LaneMode:    "h3",
+		FragEnabled: true,
+		ProtectFD:   directProtectFD,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer directHop.Close()
+	directCtx, directCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	payload := []byte("loopback hop check")
+	frame := append([]byte{server.ModeEcho, 0, byte(len(payload))}, payload...)
+	directResp, err := directHop.OpenStream(directCtx, client.LaneH3, bytes.NewReader(frame))
+	if err != nil {
+		directCancel()
+		t.Fatalf("fresh direct H3 request to hop listener failed: %v", err)
+	}
+	echo := make([]byte, len(frame)-1)
+	if _, err := io.ReadFull(directResp.Body, echo); err != nil {
+		_ = directResp.Body.Close()
+		directCancel()
+		t.Fatalf("fresh direct H3 echo read failed: %v", err)
+	}
+	_ = directResp.Body.Close()
+	directCancel()
+	if !bytes.Equal(echo, frame[1:]) {
+		t.Fatalf("fresh direct H3 echo = %q, want %q", echo, frame[1:])
+	}
+	if protected && runtime.GOOS != "windows" && directProtectCalls.Load() == 0 {
+		t.Fatal("direct H3 dial did not invoke ProtectFD")
+	}
+
+	var benchProtectCalls atomic.Int32
+	var benchProtectFD func(int) bool
+	if protected {
+		benchProtectFD = func(int) bool {
+			benchProtectCalls.Add(1)
+			return true
+		}
+	}
+	cli, err := client.New(client.Config{
+		ServerAddr:  srv.Addr(),
+		ServerName:  "localhost",
+		TunnelPath:  tunnelPath,
+		PSKHex:      pskHex,
+		InsecureTLS: true,
+		LaneMode:    "auto",
+		FragEnabled: true,
+		HopPorts:    []int{hopPort},
+		ProtectFD:   benchProtectFD,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	benchCtx, benchCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer benchCancel()
+	beforeBaseProbe := benchProtectCalls.Load()
+	status, _, err := cli.DoRawRequest(benchCtx, client.LaneH3, http.MethodGet, "/", nil, nil)
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("same-client base H3 probe failed: status=%d err=%v", status, err)
+	}
+	afterBaseProbe := benchProtectCalls.Load()
+	if protected && runtime.GOOS != "windows" && afterBaseProbe <= beforeBaseProbe {
+		t.Fatal("base H3 dial did not invoke ProtectFD")
+	}
+	resp, err := cli.OpenStream(benchCtx, client.LaneH3, bytes.NewReader(frame))
+	if err != nil {
+		t.Fatalf("same-client hopped H3 request failed: %v", err)
+	}
+	echo = make([]byte, len(frame)-1)
+	if _, err := io.ReadFull(resp.Body, echo); err != nil {
+		_ = resp.Body.Close()
+		t.Fatalf("same-client hopped H3 echo read failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if !bytes.Equal(echo, frame[1:]) {
+		t.Fatalf("same-client hopped H3 echo = %q, want %q", echo, frame[1:])
+	}
+	afterHopRequest := benchProtectCalls.Load()
+	if protected && runtime.GOOS != "windows" && afterHopRequest <= afterBaseProbe {
+		t.Fatal("hopped H3 dial did not invoke ProtectFD after the base probe")
+	}
+
+	rep := bench.Run(benchCtx, cli, tunnelPath, bench.Options{
+		EchoCount:     1,
+		DownloadBytes: 64 * 1024,
+		UploadBytes:   32 * 1024,
+		Streams:       1,
+	})
+	for _, probe := range rep.Probes {
+		if !probe.OK {
+			t.Fatalf("base-port probe failed: %+v", probe)
+		}
+	}
+	if rep.H3.Error != "" || !rep.H3.Freeze64KOk || rep.H3.EchoLost != 0 {
+		t.Fatalf("same-client H3 after base probes failed: %+v", rep.H3)
+	}
 }
 
 func TestEndToEndH3H2AndSOCKS5(t *testing.T) {
