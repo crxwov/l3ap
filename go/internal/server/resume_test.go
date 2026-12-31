@@ -101,3 +101,53 @@ func TestResumeHandlerRejectsOffsetOutsideCurrentWindow(t *testing.T) {
 		t.Fatalf("overflowing offset status = %d, want 400", resp.Code)
 	}
 }
+
+func TestResumeAttachmentAdmissionIsBoundedAndAllowsHandoffOverlap(t *testing.T) {
+	const limit = 4
+	rb := newResumeBuffer()
+	for i := 0; i < limit; i++ {
+		if err := rb.attachAt(0); err != nil {
+			t.Fatalf("attach %d: %v", i+1, err)
+		}
+	}
+	if rb.readers != limit {
+		t.Fatalf("active attachments = %d, want %d", rb.readers, limit)
+	}
+	if err := rb.attachAt(0); err == nil {
+		t.Fatal("attachment above limit unexpectedly succeeded")
+	}
+	if rb.readers != limit {
+		t.Fatalf("rejected attachment changed active count to %d", rb.readers)
+	}
+
+	// ResumeReader opens the replacement before closing the current response.
+	rb.detachReader()
+	if err := rb.attachAt(0); err != nil {
+		t.Fatalf("attach after an old reader detached: %v", err)
+	}
+}
+
+func TestResumeHandlerReturnsTooManyRequestsAtAttachmentLimit(t *testing.T) {
+	s := &Server{resumeMap: make(map[string]*resumeBuffer)}
+	var id [16]byte
+	id[0] = 0x7b
+	rb := newResumeBuffer()
+	for i := 0; i < 4; i++ {
+		if err := rb.attachAt(0); err != nil {
+			t.Fatalf("attach %d: %v", i+1, err)
+		}
+	}
+	s.resumeMap[hex.EncodeToString(id[:])] = rb
+
+	var hdr [24]byte // [stream_id:16][rxOffset:8 BE]
+	copy(hdr[:16], id[:])
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sync", bytes.NewReader(hdr[:]))
+	resp := httptest.NewRecorder()
+	s.handleResume(resp, req)
+	if resp.Code != http.StatusTooManyRequests {
+		t.Fatalf("attachment capacity status = %d, want 429", resp.Code)
+	}
+	if rb.readers != 4 {
+		t.Fatalf("rejected attachment changed active count to %d, want 4", rb.readers)
+	}
+}

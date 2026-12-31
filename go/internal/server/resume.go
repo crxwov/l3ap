@@ -16,13 +16,15 @@ const (
 	resumeRingSize    = 256 * 1024
 	resumeTTL         = 15 * time.Second
 	maxResumeSessions = 256
+	maxResumeReaders  = 4
 )
 
 var (
-	errResumeCapacity = errors.New("resume session capacity reached")
-	errResumeExists   = errors.New("resume stream id already exists")
-	errResumeOffset   = errors.New("resume offset outside buffer")
-	errResumeAborted  = errors.New("resume stream closed")
+	errResumeCapacity           = errors.New("resume session capacity reached")
+	errResumeExists             = errors.New("resume stream id already exists")
+	errResumeOffset             = errors.New("resume offset outside buffer")
+	errResumeAborted            = errors.New("resume stream closed")
+	errResumeAttachmentCapacity = errors.New("resume attachment capacity reached")
 )
 
 // resumeBuffer keeps a sliding 256 KiB tail of a resumable downstream flow.
@@ -88,6 +90,9 @@ func (rb *resumeBuffer) attachAt(offset int64) error {
 	}
 	if offset < rb.baseOff || offset > rb.endOff {
 		return errResumeOffset
+	}
+	if rb.readers >= maxResumeReaders {
+		return errResumeAttachmentCapacity
 	}
 	rb.readers++
 	if rb.timer != nil {
@@ -277,6 +282,8 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 		status := http.StatusRequestedRangeNotSatisfiable
 		if errors.Is(err, errResumeAborted) {
 			status = http.StatusGone
+		} else if errors.Is(err, errResumeAttachmentCapacity) {
+			status = http.StatusTooManyRequests
 		}
 		http.Error(w, err.Error(), status)
 		return
