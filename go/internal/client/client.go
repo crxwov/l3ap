@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -205,7 +206,11 @@ func New(cfg Config) (*Client, error) {
 }
 
 func dialProtectedH3(ctx context.Context, pc net.PacketConn, addr string, tlsCfg *tls.Config, quicCfg *quic.Config) (*quic.Conn, error) {
-	raddr, err := net.ResolveUDPAddr("udp", addr)
+	return dialProtectedH3WithResolver(ctx, pc, addr, tlsCfg, quicCfg, net.DefaultResolver)
+}
+
+func dialProtectedH3WithResolver(ctx context.Context, pc net.PacketConn, addr string, tlsCfg *tls.Config, quicCfg *quic.Config, resolver protectedH3Resolver) (*quic.Conn, error) {
+	raddr, err := resolveProtectedH3UDPAddr(ctx, addr, resolver)
 	if err != nil {
 		_ = pc.Close()
 		return nil, err
@@ -217,6 +222,44 @@ func dialProtectedH3(ctx context.Context, pc net.PacketConn, addr string, tlsCfg
 	}
 	context.AfterFunc(conn.Context(), func() { _ = pc.Close() })
 	return conn, nil
+}
+
+type protectedH3Resolver interface {
+	LookupIPAddr(context.Context, string) ([]net.IPAddr, error)
+	LookupPort(context.Context, string, string) (int, error)
+}
+
+func resolveProtectedH3UDPAddr(ctx context.Context, addr string, resolver protectedH3Resolver) (*net.UDPAddr, error) {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	port, err := resolver.LookupPort(ctx, "udp", portStr)
+	if err != nil {
+		return nil, err
+	}
+	if host == "" {
+		return &net.UDPAddr{Port: port}, nil
+	}
+	ipAddrs, err := resolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ipAddrs) == 0 {
+		return nil, fmt.Errorf("no suitable UDP address for %q", addr)
+	}
+
+	// Match net.ResolveUDPAddr's family preference: prefer IPv4 unless the
+	// original authority contains an IPv6 literal in brackets.
+	want6 := strings.Contains(addr, "[")
+	chosen := ipAddrs[0]
+	for _, candidate := range ipAddrs {
+		if (candidate.IP.To4() == nil) == want6 {
+			chosen = candidate
+			break
+		}
+	}
+	return &net.UDPAddr{IP: chosen.IP, Port: port, Zone: chosen.Zone}, nil
 }
 
 func (c *Client) Close() {
