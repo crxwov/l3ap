@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,9 +16,11 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -48,6 +51,12 @@ const (
 	AddrIPv6   = 0x04
 
 	MaxDownloadBytes = 256 * 1024 * 1024
+)
+
+const (
+	maxPortZeroBindAttempts               = 8
+	windowsWSAEACCES        syscall.Errno = 10013
+	windowsWSAEADDRINUSE    syscall.Errno = 10048
 )
 
 type Config struct {
@@ -228,19 +237,8 @@ func (s *Server) Start() error {
 		return nil
 	}
 
-	tcpLn, err := net.Listen("tcp", s.addr)
+	tcpLn, udpConn, boundAddr, err := bindTCPAndUDP(s.addr, s.cfg.ListenPort, net.Listen, net.ListenUDP, runtime.GOOS == "windows")
 	if err != nil {
-		return err
-	}
-	boundAddr := tcpLn.Addr().String()
-	udpAddr, err := net.ResolveUDPAddr("udp", boundAddr)
-	if err != nil {
-		_ = tcpLn.Close()
-		return err
-	}
-	udpConn, err := net.ListenUDP("udp", udpAddr)
-	if err != nil {
-		_ = tcpLn.Close()
 		return err
 	}
 	_ = udpConn.SetReadBuffer(7 << 20)
@@ -295,6 +293,91 @@ func (s *Server) Start() error {
 		}(hconn, p)
 	}
 	return nil
+}
+
+func bindTCPAndUDP(
+	listenAddr string,
+	requestedPort int,
+	listenTCP func(network, address string) (net.Listener, error),
+	listenUDP func(network string, laddr *net.UDPAddr) (*net.UDPConn, error),
+	windows bool,
+) (net.Listener, *net.UDPConn, string, error) {
+	if requestedPort == 0 {
+		return bindEphemeralTCPAndUDP(listenAddr, listenTCP, listenUDP, windows)
+	}
+
+	tcpLn, err := listenTCP("tcp", listenAddr)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	boundAddr := tcpLn.Addr().String()
+	udpAddr, err := net.ResolveUDPAddr("udp", boundAddr)
+	if err != nil {
+		_ = tcpLn.Close()
+		return nil, nil, "", err
+	}
+	udpConn, err := listenUDP("udp", udpAddr)
+	if err != nil {
+		_ = tcpLn.Close()
+		return nil, nil, "", err
+	}
+	return tcpLn, udpConn, boundAddr, nil
+}
+
+func bindEphemeralTCPAndUDP(
+	listenAddr string,
+	listenTCP func(network, address string) (net.Listener, error),
+	listenUDP func(network string, laddr *net.UDPAddr) (*net.UDPConn, error),
+	windows bool,
+) (net.Listener, *net.UDPConn, string, error) {
+	udpAddr, err := net.ResolveUDPAddr("udp", listenAddr)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	var lastErr error
+	for attempt := 0; attempt < maxPortZeroBindAttempts; attempt++ {
+		udpConn, err := listenUDP("udp", udpAddr)
+		if err != nil {
+			lastErr = err
+			if retryablePortPairBindConflict(err, windows) && attempt+1 < maxPortZeroBindAttempts {
+				continue
+			}
+			return nil, nil, "", err
+		}
+
+		tcpAddr, err := tcpListenAddrForUDP(udpConn.LocalAddr())
+		if err != nil {
+			_ = udpConn.Close()
+			return nil, nil, "", err
+		}
+		tcpLn, err := listenTCP("tcp", tcpAddr)
+		if err == nil {
+			return tcpLn, udpConn, tcpLn.Addr().String(), nil
+		}
+		_ = udpConn.Close()
+		lastErr = err
+		if !retryablePortPairBindConflict(err, windows) || attempt+1 == maxPortZeroBindAttempts {
+			return nil, nil, "", err
+		}
+	}
+	return nil, nil, "", lastErr
+}
+
+func tcpListenAddrForUDP(addr net.Addr) (string, error) {
+	udpAddr, ok := addr.(*net.UDPAddr)
+	if !ok || udpAddr == nil {
+		return "", fmt.Errorf("unexpected UDP local address type %T", addr)
+	}
+	return udpAddr.String(), nil
+}
+
+func retryablePortPairBindConflict(err error, windows bool) bool {
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return true
+	}
+	// Winsock can report excluded UDP ports as WSAEACCES and TCP bind conflicts
+	// as WSAEADDRINUSE; these numeric codes are not portable syscall aliases.
+	return windows && (errors.Is(err, windowsWSAEACCES) || errors.Is(err, windowsWSAEADDRINUSE))
 }
 
 func (s *Server) Addr() string {
