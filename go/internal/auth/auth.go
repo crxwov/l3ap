@@ -150,14 +150,17 @@ func hmacSum(key, data []byte) [32]byte {
 
 func extractCookieSID(header string) (string, bool) {
 	prefix := CookieName + "="
-	parts := strings.Split(header, ";")
-	for _, p := range parts {
-		s := strings.TrimSpace(p)
+	for {
+		part, rest, more := strings.Cut(header, ";")
+		s := strings.TrimSpace(part)
 		if strings.HasPrefix(s, prefix) {
 			return strings.TrimSpace(strings.TrimPrefix(s, prefix)), true
 		}
+		if !more {
+			return "", false
+		}
+		header = rest
 	}
-	return "", false
 }
 
 func withinSkew(nowSec, tsSec uint32) bool {

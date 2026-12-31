@@ -249,3 +249,33 @@ func TestReplayCacheHandlesClockRollbackAndExpiryOverflow(t *testing.T) {
 		t.Fatal("expiry arithmetic must not overflow the timestamp type")
 	}
 }
+
+func TestExtractCookieSIDUsesBoundedMemory(t *testing.T) {
+	cases := []struct {
+		header string
+		want   string
+		found  bool
+	}{
+		{"", "", false},
+		{"theme=dark; __Host-sid=value ; lang=ru", "value", true},
+		{"; __Host-sid=first; __Host-sid=second", "first", true},
+		{"__Host-sid=with=equals", "with=equals", true},
+		{"__Host-sid-extra=value", "", false},
+		{" ; ; ", "", false},
+	}
+	for _, tc := range cases {
+		if got, found := extractCookieSID(tc.header); got != tc.want || found != tc.found {
+			t.Errorf("extractCookieSID(%q) = %q, %v; want %q, %v", tc.header, got, found, tc.want, tc.found)
+		}
+	}
+	header := strings.Repeat("x=y;", 4096) + CookieName + "=value"
+	var got string
+	var found bool
+	allocs := testing.AllocsPerRun(10, func() { got, found = extractCookieSID(header) })
+	if got != "value" || !found {
+		t.Fatal("cookie after many unrelated values should be found")
+	}
+	if allocs != 0 {
+		t.Fatalf("cookie parsing made %.0f allocations, want no slice proportional to the header", allocs)
+	}
+}
