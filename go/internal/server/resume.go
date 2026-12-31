@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -11,8 +13,16 @@ import (
 )
 
 const (
-	resumeRingSize = 256 * 1024
-	resumeTTL      = 15 * time.Second
+	resumeRingSize    = 256 * 1024
+	resumeTTL         = 15 * time.Second
+	maxResumeSessions = 256
+)
+
+var (
+	errResumeCapacity = errors.New("resume session capacity reached")
+	errResumeExists   = errors.New("resume stream id already exists")
+	errResumeOffset   = errors.New("resume offset outside buffer")
+	errResumeAborted  = errors.New("resume stream closed")
 )
 
 // resumeBuffer keeps a sliding 64 KB tail of a resumable downstream flow so a
@@ -25,6 +35,10 @@ type resumeBuffer struct {
 	endOff  int64
 	done    bool
 	doneAt  time.Time
+	readers int
+	abort   func()
+	timer   *time.Timer
+	aborted bool
 }
 
 func newResumeBuffer() *resumeBuffer {
@@ -50,18 +64,98 @@ func (rb *resumeBuffer) finish() {
 	rb.mu.Lock()
 	rb.done = true
 	rb.doneAt = time.Now()
+	if rb.timer != nil {
+		rb.timer.Stop()
+		rb.timer = nil
+	}
 	rb.cond.Broadcast()
 	rb.mu.Unlock()
 }
 
+func (rb *resumeBuffer) setAbort(abort func()) {
+	rb.mu.Lock()
+	rb.abort = abort
+	if rb.readers == 0 && !rb.done {
+		rb.timer = time.AfterFunc(resumeTTL, rb.abortIfDetached)
+	}
+	rb.mu.Unlock()
+}
+
+func (rb *resumeBuffer) attachReader() {
+	rb.mu.Lock()
+	rb.readers++
+	if rb.timer != nil {
+		rb.timer.Stop()
+		rb.timer = nil
+	}
+	rb.mu.Unlock()
+}
+
+func (rb *resumeBuffer) attachAt(offset int64) error {
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+	if rb.aborted {
+		return errResumeAborted
+	}
+	if offset < rb.baseOff || offset > rb.endOff {
+		return errResumeOffset
+	}
+	rb.readers++
+	if rb.timer != nil {
+		rb.timer.Stop()
+		rb.timer = nil
+	}
+	return nil
+}
+
+func (rb *resumeBuffer) detachReader() {
+	rb.mu.Lock()
+	if rb.readers > 0 {
+		rb.readers--
+	}
+	if rb.readers == 0 && !rb.done && rb.abort != nil {
+		if rb.timer != nil {
+			rb.timer.Stop()
+		}
+		rb.timer = time.AfterFunc(resumeTTL, rb.abortIfDetached)
+	}
+	rb.mu.Unlock()
+}
+
+func (rb *resumeBuffer) abortIfDetached() {
+	rb.mu.Lock()
+	if rb.readers != 0 || rb.done || rb.aborted {
+		rb.mu.Unlock()
+		return
+	}
+	rb.aborted = true
+	abort := rb.abort
+	rb.mu.Unlock()
+	if abort != nil {
+		abort()
+	}
+}
+
 // readFrom copies all bytes starting at offset until EOF (done) or client disconnect.
-func (rb *resumeBuffer) streamFrom(offset int64, w http.ResponseWriter, fl http.Flusher) {
+func (rb *resumeBuffer) streamFromAttached(ctx context.Context, offset int64, w http.ResponseWriter, fl http.Flusher) {
+	defer rb.detachReader()
+	stopWake := context.AfterFunc(ctx, func() {
+		rb.mu.Lock()
+		rb.cond.Broadcast()
+		rb.mu.Unlock()
+	})
+	defer stopWake()
+
 	cur := offset
 	tmp := make([]byte, 32*1024)
 	for {
 		rb.mu.Lock()
-		for cur >= rb.endOff && !rb.done {
+		for cur >= rb.endOff && !rb.done && ctx.Err() == nil {
 			rb.cond.Wait()
+		}
+		if ctx.Err() != nil {
+			rb.mu.Unlock()
+			return
 		}
 		if cur < rb.baseOff {
 			rb.mu.Unlock()
@@ -90,7 +184,7 @@ func (rb *resumeBuffer) streamFrom(offset int64, w http.ResponseWriter, fl http.
 	}
 }
 
-func (s *Server) getOrCreateResume(id string) *resumeBuffer {
+func (s *Server) createResume(id string) (*resumeBuffer, error) {
 	s.resumeMu.Lock()
 	defer s.resumeMu.Unlock()
 	if s.resumeMap == nil {
@@ -105,12 +199,15 @@ func (s *Server) getOrCreateResume(id string) *resumeBuffer {
 			delete(s.resumeMap, k)
 		}
 	}
-	if rb, ok := s.resumeMap[id]; ok {
-		return rb
+	if _, ok := s.resumeMap[id]; ok {
+		return nil, errResumeExists
+	}
+	if len(s.resumeMap) >= maxResumeSessions {
+		return nil, errResumeCapacity
 	}
 	rb := newResumeBuffer()
 	s.resumeMap[id] = rb
-	return rb
+	return rb, nil
 }
 
 func (s *Server) lookupResume(id string) (*resumeBuffer, bool) {
@@ -132,7 +229,15 @@ func (s *Server) handleDownloadResumable(w http.ResponseWriter, r *http.Request)
 		total = MaxDownloadBytes
 	}
 
-	rb := s.getOrCreateResume(id)
+	rb, err := s.createResume(id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		return
+	}
+	if err := rb.attachAt(0); err != nil {
+		http.Error(w, err.Error(), http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
 	// Produce deterministic data into the ring buffer independently of initial writer health
 	// so a second lane (h2) can resume smoothly even if the first lane (h3) stalls.
 	go func() {
@@ -155,7 +260,7 @@ func (s *Server) handleDownloadResumable(w http.ResponseWriter, r *http.Request)
 	if fl != nil {
 		fl.Flush()
 	}
-	rb.streamFrom(0, w, fl)
+	rb.streamFromAttached(r.Context(), 0, w, fl)
 }
 
 func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
@@ -165,10 +270,23 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := hex.EncodeToString(hdr[0:16])
-	offset := int64(binary.BigEndian.Uint64(hdr[16:24]))
+	rawOffset := binary.BigEndian.Uint64(hdr[16:24])
+	if rawOffset > uint64(1<<63-1) {
+		http.Error(w, "bad offset", http.StatusBadRequest)
+		return
+	}
+	offset := int64(rawOffset)
 	rb, ok := s.lookupResume(id)
 	if !ok {
 		http.Error(w, "unknown stream", http.StatusNotFound)
+		return
+	}
+	if err := rb.attachAt(offset); err != nil {
+		status := http.StatusRequestedRangeNotSatisfiable
+		if errors.Is(err, errResumeAborted) {
+			status = http.StatusGone
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 
@@ -178,7 +296,7 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 	if fl != nil {
 		fl.Flush()
 	}
-	rb.streamFrom(offset, w, fl)
+	rb.streamFromAttached(r.Context(), offset, w, fl)
 }
 
 func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request) {
@@ -215,7 +333,25 @@ func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request)
 	}
 
 	id := hex.EncodeToString(sid[:])
-	rb := s.getOrCreateResume(id)
+	rb, err := s.createResume(id)
+	if err != nil {
+		_ = conn.Close()
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte{0x03})
+		if fl != nil {
+			fl.Flush()
+		}
+		return
+	}
+	rb.setAbort(func() {
+		_ = r.Body.Close()
+		_ = conn.Close()
+	})
+	if err := rb.attachAt(0); err != nil {
+		_ = conn.Close()
+		http.Error(w, err.Error(), http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(http.StatusOK)
@@ -244,5 +380,5 @@ func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}()
-	rb.streamFrom(0, w, fl)
+	rb.streamFromAttached(r.Context(), 0, w, fl)
 }

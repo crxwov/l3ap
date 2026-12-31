@@ -222,6 +222,37 @@ func FormatProxyURL(addr string) string {
 	return fmt.Sprintf("socks5h://%s", addr)
 }
 
+func encodeUDPRequest(packet []byte) ([]byte, bool) {
+	if len(packet) < 4 || packet[0] != 0 || packet[1] != 0 || packet[2] != 0 {
+		return nil, false
+	}
+	off := 3
+	addrLen := 0
+	switch packet[off] {
+	case 0x01:
+		addrLen = 1 + 4 + 2
+	case 0x04:
+		addrLen = 1 + 16 + 2
+	case 0x03:
+		if len(packet) < off+2 || packet[off+1] == 0 {
+			return nil, false
+		}
+		addrLen = 1 + 1 + int(packet[off+1]) + 2
+	default:
+		return nil, false
+	}
+	if len(packet) < off+addrLen {
+		return nil, false
+	}
+	addr := packet[off : off+addrLen]
+	payload := packet[off+addrLen:]
+	frame := make([]byte, 0, len(addr)+2+len(payload))
+	frame = append(frame, addr...)
+	frame = append(frame, byte(len(payload)>>8), byte(len(payload)))
+	frame = append(frame, payload...)
+	return frame, true
+}
+
 // handleUDPAssociate implements RFC 1928 CMD=0x03 using l3ap's ModeUDPRelay stream.
 func (s *Server) handleUDPAssociate(ctrl net.Conn, atyp byte) {
 	// Drain DST.ADDR + DST.PORT from control request.
@@ -269,9 +300,11 @@ func (s *Server) handleUDPAssociate(ctrl net.Conn, atyp byte) {
 	}
 	_ = ctrl.SetDeadline(time.Time{})
 
-	var clientAddr *net.UDPAddr
+	var clientAddr atomic.Pointer[net.UDPAddr]
+	relayDone := make(chan struct{}, 2)
 	// Downlink: framed UDP packets from server -> local client UDP socket.
 	go func() {
+		defer func() { relayDone <- struct{}{} }()
 		var a [1]byte
 		var lenBuf [2]byte
 		buf := make([]byte, 65536)
@@ -309,57 +342,59 @@ func (s *Server) handleUDPAssociate(ctrl net.Conn, atyp byte) {
 					return
 				}
 			}
-			if clientAddr != nil {
+			if dst := clientAddr.Load(); dst != nil {
 				pkt := make([]byte, 0, 3+len(addrBytes)+plen)
 				pkt = append(pkt, 0x00, 0x00, 0x00)
 				pkt = append(pkt, addrBytes...)
 				pkt = append(pkt, buf[:plen]...)
-				_, _ = udpConn.WriteToUDP(pkt, clientAddr)
+				if _, err := udpConn.WriteToUDP(pkt, dst); err != nil {
+					return
+				}
 			}
 		}
 	}()
 
 	// Uplink: local client UDP socket -> framed UDP packets to server.
 	go func() {
+		defer func() { relayDone <- struct{}{} }()
 		rx := make([]byte, 65536)
 		for {
 			n, src, err := udpConn.ReadFromUDP(rx)
 			if err != nil {
 				return
 			}
-			if n < 10 || rx[2] != 0x00 {
+			frame, ok := encodeUDPRequest(rx[:n])
+			if !ok {
 				continue
 			}
-			clientAddr = src
-			off := 3
-			var addrLen int
-			switch rx[off] {
-			case 0x01:
-				addrLen = 1 + 4 + 2
-			case 0x04:
-				addrLen = 1 + 16 + 2
-			case 0x03:
-				if off+1 >= n {
-					continue
-				}
-				addrLen = 1 + 1 + int(rx[off+1]) + 2
-			default:
-				continue
-			}
-			if off+addrLen > n {
-				continue
-			}
-			payload := rx[off+addrLen : n]
-			frame := make([]byte, 0, addrLen+2+len(payload))
-			frame = append(frame, rx[off:off+addrLen]...)
-			frame = append(frame, byte(len(payload)>>8), byte(len(payload)))
-			frame = append(frame, payload...)
+			clientAddr.Store(src)
 			if _, err := ts.Writer.Write(frame); err != nil {
 				return
 			}
 		}
 	}()
 
-	// Keep association alive until the TCP control connection closes.
-	_, _ = io.Copy(io.Discard, ctrl)
+	// Close every blocked relay operation when either the control connection or
+	// one side of the tunnel ends, then join both workers before returning.
+	ctrlDone := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, ctrl)
+		close(ctrlDone)
+	}()
+	relayFinished := 0
+	select {
+	case <-ctrlDone:
+	case <-relayDone:
+		relayFinished = 1
+		_ = ctrl.Close()
+		<-ctrlDone
+	}
+	cancel()
+	_ = udpConn.Close()
+	_ = ts.Writer.Close()
+	_ = ts.Reader.Close()
+	for relayFinished < 2 {
+		<-relayDone
+		relayFinished++
+	}
 }

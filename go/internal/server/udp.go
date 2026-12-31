@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/binary"
 	"io"
 	"net"
@@ -35,6 +36,11 @@ func (s *Server) handleUDPRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer udpConn.Close()
+	stopOnCancel := context.AfterFunc(r.Context(), func() {
+		_ = r.Body.Close()
+		_ = udpConn.Close()
+	})
+	defer stopOnCancel()
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.WriteHeader(http.StatusOK)
@@ -88,5 +94,8 @@ func (s *Server) handleUDPRelay(w http.ResponseWriter, r *http.Request) {
 			fl.Flush()
 		}
 	}
+	// Unblock both relay directions before joining the request-body reader.
+	_ = r.Body.Close()
+	_ = udpConn.Close()
 	<-done
 }
