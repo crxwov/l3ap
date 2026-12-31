@@ -6,6 +6,7 @@ target_include_directories(l3ap PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(l3ap PUBLIC cxx_std_17)
 set_target_properties(l3ap PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(WIN32)
+    target_compile_definitions(l3ap PUBLIC NOMINMAX)
     target_link_libraries(l3ap PUBLIC bcrypt)
 endif()
 

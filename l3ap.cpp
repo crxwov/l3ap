@@ -792,7 +792,7 @@ void Session::handle_frag(const uint8_t* data, size_t len, unsigned path, uint64
     uint8_t idx = data[5];
     uint8_t cnt = data[6];
     uint16_t plen = read_be16(data + 7);
-    if (cnt < 2 || cnt > 4 || idx >= cnt || plen == 0 || plen > max_chunk || 9 + plen > len) return;
+    if (cnt < 2 || cnt > 4 || idx >= cnt || plen == 0 || plen > max_chunk || size_t(9) + plen > len) return;
 
     FragSlot* slot = nullptr;
     FragSlot* free_slot = nullptr;
@@ -987,7 +987,7 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
         case FrameType::IpPadded: {
             if (len < 4) return false;
             uint16_t plen = read_be16(data + 1);
-            if (!plen || plen > max_ip_packet || 3 + plen > len) return false;
+            if (!plen || plen > max_ip_packet || size_t(3) + plen > len) return false;
             ev.kind = DeliveredEvent::Kind::IpPacket;
             ev.path = lane;
             ev.size = plen;
@@ -1022,7 +1022,7 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
             if (len < 12) return false;
             uint64_t seq = read_be64(data + 1);
             uint16_t plen = read_be16(data + 9);
-            if (seq == UINT64_MAX || !plen || plen > max_chunk || 11 + plen > len) return false;
+            if (seq == UINT64_MAX || !plen || plen > max_chunk || size_t(11) + plen > len) return false;
             // Reject invalid or reflected PATH_BIND before touching ctrl_high_/ctrl_seen_.
             if (static_cast<CtrlType>(data[11]) == CtrlType::PathBind) {
                 if (!is_server_ || plen != 22 || !has_auth_) {
@@ -1069,7 +1069,7 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
             uint64_t off = read_be64(data + 5);
             uint8_t flags = data[13];
             uint16_t plen = read_be16(data + 14);
-            if (plen > max_chunk || 16 + plen > len) return false;
+            if (plen > max_chunk || size_t(16) + plen > len) return false;
             if (find_stream(sid, false) < 0 && is_tombstoned(sid, now)) {
                 if (!(flags & static_cast<uint8_t>(StreamFlag::Reset))) {
                     maybe_enqueue_tombstone_ack(sid, off + plen,
@@ -1193,7 +1193,7 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
             if (len < 7) return false;
             uint32_t fid = read_be32(data + 1);
             uint16_t plen = read_be16(data + 5);
-            if (!plen || plen > max_chunk || 7 + plen > len) return false;
+            if (!plen || plen > max_chunk || size_t(7) + plen > len) return false;
             ev.kind = DeliveredEvent::Kind::UdpDatagram;
             ev.id = fid;
             ev.path = lane;
@@ -1208,7 +1208,7 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
             uint32_t off = read_be32(data + 6);
             uint32_t total = read_be32(data + 10);
             uint16_t plen = read_be16(data + 14);
-            if (pl != lane || 16 + plen > len || !total || off >= total) return false;
+            if (pl != lane || size_t(16) + plen > len || !total || off >= total) return false;
             if (l.probe_id != pid) {
                 l.probe_id = pid;
                 l.probe_rx = 0;

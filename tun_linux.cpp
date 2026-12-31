@@ -26,8 +26,8 @@ int tun_open(const char* name_hint, char out_name[16]) {
         return -1;
     }
     if (out_name) {
-        std::memset(out_name, 0, 16);
-        std::strncpy(out_name, ifr.ifr_name, 15);
+        std::memcpy(out_name, ifr.ifr_name, 15);
+        out_name[15] = '\0';
     }
     return fd;
 #else
