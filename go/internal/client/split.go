@@ -257,12 +257,16 @@ func (c *Client) OpenSplit(ctx context.Context, initHeader []byte) (io.ReadClose
 
 	resp, err := c.h2Client.Do(req)
 	if err != nil {
-		c.MarkLaneFailed(LaneSplit, false)
+		if ctx.Err() != context.Canceled {
+			c.MarkLaneFailed(LaneSplit, false)
+		}
 		return nil, nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
-		c.MarkLaneFailed(LaneSplit, false)
+		if ctx.Err() != context.Canceled {
+			c.MarkLaneFailed(LaneSplit, false)
+		}
 		return nil, nil, fmt.Errorf("split GET status %d", resp.StatusCode)
 	}
 	c.MarkLaneOK(LaneSplit)

@@ -154,3 +154,93 @@ func TestSplitPostRetryStopsOnContextCancellation(t *testing.T) {
 		t.Fatal("postChunk retry did not stop after cancellation")
 	}
 }
+
+func TestOpenSplitCanceledGETDoesNotMarkLaneFailed(t *testing.T) {
+	started := make(chan struct{})
+	cli := testSplitClient(splitRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost {
+			return &http.Response{StatusCode: http.StatusNoContent, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(nil)), Request: req}, nil
+		}
+		close(started)
+		<-req.Context().Done()
+		return nil, req.Context().Err()
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := cli.OpenSplit(ctx, []byte{1})
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("split GET did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("OpenSplit error = %v, want context cancellation", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("split GET did not stop after cancellation")
+	}
+	if got := cli.lanes[LaneSplit].failures.Load(); got != 0 {
+		t.Fatalf("canceled split GET recorded %d failures", got)
+	}
+}
+
+func TestOpenSplitGETFailuresStillMarkLaneFailed(t *testing.T) {
+	t.Run("transport", func(t *testing.T) {
+		cli := testSplitClient(splitRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return nil, errors.New("transport failed")
+		}))
+		if _, _, err := cli.OpenSplit(context.Background(), nil); err == nil {
+			t.Fatal("transport failure should be returned")
+		}
+		if got := cli.lanes[LaneSplit].failures.Load(); got != 1 {
+			t.Fatalf("transport failure count = %d, want 1", got)
+		}
+	})
+	t.Run("deadline", func(t *testing.T) {
+		cli := testSplitClient(splitRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			<-req.Context().Done()
+			return nil, req.Context().Err()
+		}))
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		if _, _, err := cli.OpenSplit(ctx, nil); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("OpenSplit error = %v, want deadline exceeded", err)
+		}
+		if got := cli.lanes[LaneSplit].failures.Load(); got != 1 {
+			t.Fatalf("deadline failure count = %d, want 1", got)
+		}
+	})
+	t.Run("status", func(t *testing.T) {
+		cli := testSplitClient(splitRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(nil)), Request: req}, nil
+		}))
+		if _, _, err := cli.OpenSplit(context.Background(), nil); err == nil {
+			t.Fatal("non-OK split GET should fail")
+		}
+		if got := cli.lanes[LaneSplit].failures.Load(); got != 1 {
+			t.Fatalf("non-OK failure count = %d, want 1", got)
+		}
+	})
+}
+
+func TestOpenSplitCanceledNonOKDoesNotMarkLaneFailed(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cli := testSplitClient(splitRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		cancel()
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(nil)), Request: req}, nil
+	}))
+	if _, _, err := cli.OpenSplit(ctx, nil); err == nil || !strings.Contains(err.Error(), "split GET status") {
+		t.Fatalf("OpenSplit error = %v, want a non-OK GET response", err)
+	}
+	if got := cli.lanes[LaneSplit].failures.Load(); got != 0 {
+		t.Fatalf("canceled non-OK split GET recorded %d failures", got)
+	}
+}
