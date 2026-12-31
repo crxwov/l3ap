@@ -63,6 +63,27 @@ bool within_skew(uint32_t now_sec, uint32_t ts_sec) {
     return diff <= auth_skew_sec;
 }
 
+bool check_and_mark_epoch(bool& seen, uint32_t& max_epoch, uint64_t& mask, uint32_t epoch) {
+    if (!seen) {
+        seen = true;
+        max_epoch = epoch;
+        mask = 1;
+        return true;
+    }
+    if (epoch > max_epoch) {
+        uint32_t shift = epoch - max_epoch;
+        mask = shift >= 64 ? 1 : (mask << shift) | 1;
+        max_epoch = epoch;
+        return true;
+    }
+    uint32_t diff = max_epoch - epoch;
+    if (diff >= 64) return false;
+    uint64_t bit = uint64_t{1} << diff;
+    if (mask & bit) return false;
+    mask |= bit;
+    return true;
+}
+
 }  // namespace
 
 void KeyRing::init(const uint8_t psk[psk_len]) {
@@ -222,14 +243,14 @@ GateResult DecoyGate::inspect_request(const char* method, const char* protocol, 
             return res;
         }
         res.new_session = true;
-    } else if (existing->lane_bound[tok.lane] && tok.epoch <= existing->lane_epoch[tok.lane]) {
-        // Strictly advancing epoch required when re-binding an existing lane.
+    }
+    if (!check_and_mark_epoch(existing->lane_bound[tok.lane], existing->lane_epoch[tok.lane],
+                              existing->lane_epoch_mask[tok.lane], tok.epoch)) {
+        // Match Go's per-lane 64-epoch sliding window for concurrent stream arrival reordering.
         ++rejected_;
         return res;
     }
 
-    existing->lane_bound[tok.lane] = true;
-    existing->lane_epoch[tok.lane] = tok.epoch;
     existing->last_seen_sec = now_sec;
 
     res.action = GateAction::AcceptTunnel;

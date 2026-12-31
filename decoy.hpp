@@ -63,6 +63,7 @@ class DecoyGate {
         std::array<uint8_t, session_id_len> id{};
         uint32_t last_seen_sec{};
         uint32_t lane_epoch[max_auth_lanes]{};
+        uint64_t lane_epoch_mask[max_auth_lanes]{};
         bool lane_bound[max_auth_lanes]{};
         bool used{};
     };

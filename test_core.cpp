@@ -69,6 +69,9 @@ void test_crypto_vectors() {
     assert(written == 49 && ct_equal(src, back, 49));
     assert(!b64url_decode("abc+", 4, back, sizeof(back), written));
     assert(!b64url_decode("a", 1, back, sizeof(back), written));
+    // Raw base64url must reject non-zero unused bits in a partial final quantum.
+    assert(!b64url_decode("AB", 2, back, sizeof(back), written));
+    assert(!b64url_decode("AAB", 3, back, sizeof(back), written));
 }
 
 void test_decoy_gate() {
@@ -85,6 +88,16 @@ void test_decoy_gate() {
     const uint32_t now = 1700000000u;
     BindToken t0{sid, 0, 1, now, {1, 2, 3, 4, 5, 6, 7, 8}};
     std::string c0 = "__Host-sid=" + kr.issue_cookie_value(t0);
+
+    // A non-canonical final base64url sextet aliases the same decoded bytes but must fail.
+    static constexpr char b64url_alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    std::string noncanonical = c0;
+    const size_t last_value = std::string(b64url_alphabet).find(noncanonical.back());
+    assert(last_value != std::string::npos && (last_value & 0x0f) == 0);
+    noncanonical.back() = b64url_alphabet[(last_value & 0x30) | 1];
+    assert(gate.inspect_request("CONNECT", "connect-ip", "/api/v1/sync", noncanonical.c_str(), now).action ==
+           GateAction::ProxyDecoy);
 
     // Active probes ALWAYS get ProxyDecoy.
     assert(gate.inspect_request("GET", "", "/", nullptr, now).action == GateAction::ProxyDecoy);
@@ -133,6 +146,33 @@ void test_decoy_gate() {
     std::string c_post = "__Host-sid=" + kr.issue_cookie_value(t_post);
     auto rp = gate.inspect_request("POST", "", "/api/v1/sync", c_post.c_str(), now);
     assert(rp.action == GateAction::AcceptTunnel && !rp.new_session && rp.lane == 0 && rp.epoch == 2);
+
+    // Match Go's per-lane 64-epoch sliding window: tolerate concurrent reordering,
+    // reject duplicate epochs, and reject epochs 64 or more behind the high-water mark.
+    BindToken t_high{sid, 0, 100, now, {7, 1, 1, 1, 1, 1, 1, 1}};
+    std::string c_high = "__Host-sid=" + kr.issue_cookie_value(t_high);
+    auto r_high = gate.inspect_request("CONNECT", "connect-ip", "/api/v1/sync", c_high.c_str(), now);
+    assert(r_high.action == GateAction::AcceptTunnel && r_high.epoch == 100);
+
+    BindToken t_recent{sid, 0, 99, now, {7, 2, 2, 2, 2, 2, 2, 2}};
+    std::string c_recent = "__Host-sid=" + kr.issue_cookie_value(t_recent);
+    auto r_recent = gate.inspect_request("CONNECT", "connect-ip", "/api/v1/sync", c_recent.c_str(), now);
+    assert(r_recent.action == GateAction::AcceptTunnel && r_recent.epoch == 99);
+
+    BindToken t_edge{sid, 0, 37, now, {7, 3, 3, 3, 3, 3, 3, 3}};
+    std::string c_edge = "__Host-sid=" + kr.issue_cookie_value(t_edge);
+    assert(gate.inspect_request("CONNECT", "connect-ip", "/api/v1/sync", c_edge.c_str(), now).action ==
+           GateAction::AcceptTunnel);
+
+    BindToken t_too_old{sid, 0, 36, now, {7, 4, 4, 4, 4, 4, 4, 4}};
+    std::string c_too_old = "__Host-sid=" + kr.issue_cookie_value(t_too_old);
+    assert(gate.inspect_request("CONNECT", "connect-ip", "/api/v1/sync", c_too_old.c_str(), now).action ==
+           GateAction::ProxyDecoy);
+
+    BindToken t_duplicate{sid, 0, 99, now, {7, 5, 5, 5, 5, 5, 5, 5}};
+    std::string c_duplicate = "__Host-sid=" + kr.issue_cookie_value(t_duplicate);
+    assert(gate.inspect_request("CONNECT", "connect-ip", "/api/v1/sync", c_duplicate.c_str(), now).action ==
+           GateAction::ProxyDecoy);
 }
 
 void test_mss_clamp() {
