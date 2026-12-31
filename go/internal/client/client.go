@@ -246,13 +246,22 @@ func (c *Client) RecordThroughput(lane uint8, bytes int64, dur time.Duration) {
 	if lane >= 2 || bytes <= 0 || dur <= 0 {
 		return
 	}
-	mbps := (float64(bytes) * 8.0) / (dur.Seconds() * 1e6)
-	prev := math.Float64frombits(c.lanes[lane].ewmaMbpsBits.Load())
-	next := mbps
-	if prev > 0 {
-		next = prev*0.7 + mbps*0.3
+	if dur < time.Millisecond {
+		dur = time.Millisecond
 	}
-	c.lanes[lane].ewmaMbpsBits.Store(math.Float64bits(next))
+	mbps := (float64(bytes) * 8.0) / (dur.Seconds() * 1e6)
+	ewma := &c.lanes[lane].ewmaMbpsBits
+	for {
+		prevBits := ewma.Load()
+		prev := math.Float64frombits(prevBits)
+		next := mbps
+		if prev > 0 {
+			next = prev*0.7 + mbps*0.3
+		}
+		if ewma.CompareAndSwap(prevBits, math.Float64bits(next)) {
+			return
+		}
+	}
 }
 
 func (c *Client) LaneMbps() (h3Mbps, h2Mbps float64) {
