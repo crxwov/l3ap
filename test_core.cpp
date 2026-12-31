@@ -880,6 +880,18 @@ void test_review_fixes_1_to_5() {
     }
     assert(s5.active_streams() == 0);
     assert(c5.active_streams() == 0);
+
+    // 6) BulkProbe rejects oversized total (> max_probe_bytes) and out-of-range chunk index (>= 64).
+    Session sb_bad;
+    sb_bad.init_auth(psk, sid, true);
+    assert(sb_bad.register_lane(0, LaneKind::H3Udp, 1, 0));
+    uint8_t bad_probe[32]{};
+    bad_probe[0] = static_cast<uint8_t>(FrameType::BulkProbe);
+    bad_probe[1] = 0;       // lane 0
+    bad_probe[5] = 1;       // pid = 1
+    bad_probe[10] = 0xFF;   // total = 0xFF000000 > max_probe_bytes
+    bad_probe[15] = 16;     // plen = 16
+    assert(!sb_bad.receive(bad_probe, sizeof(bad_probe), 0, 10, ev));
 }
 
 int main() {

@@ -297,7 +297,7 @@ bool Session::can_send_bytes(unsigned lane, unsigned bytes) const {
     const auto& l = lanes_[lane];
     if (!l.bound || !l.connected) return false;
     if (l.cwnd_bytes == 0) return true;
-    return l.bytes_in_flight + bytes <= l.cwnd_bytes;
+    return uint64_t(l.bytes_in_flight) + uint64_t(bytes) <= uint64_t(l.cwnd_bytes);
 }
 
 int Session::find_stream(uint32_t id, bool create) {
@@ -1208,20 +1208,22 @@ bool Session::receive(const uint8_t* data, size_t len, unsigned lane, uint64_t n
             uint32_t off = read_be32(data + 6);
             uint32_t total = read_be32(data + 10);
             uint16_t plen = read_be16(data + 14);
-            if (pl != lane || size_t(16) + plen > len || !total || off >= total) return false;
+            if (pl != lane || size_t(16) + plen > len || !total || total > max_probe_bytes ||
+                off >= total || size_t(off) + plen > total) return false;
             if (l.probe_id != pid) {
                 l.probe_id = pid;
                 l.probe_rx = 0;
                 l.probe_rx_mask = 0;
                 l.probe_expected = total;
                 l.probe_active = true;
+            } else if (total != l.probe_expected) {
+                return false;
             }
             unsigned cidx = off / max_chunk;
-            if (cidx < 64) {
-                uint64_t bit = uint64_t{1} << cidx;
-                if (l.probe_rx_mask & bit) return false;  // duplicate chunk
-                l.probe_rx_mask |= bit;
-            }
+            if (cidx >= 64) return false;
+            uint64_t bit = uint64_t{1} << cidx;
+            if (l.probe_rx_mask & bit) return false;  // duplicate chunk
+            l.probe_rx_mask |= bit;
             l.probe_rx += plen;
             if (l.probe_rx >= total) {
                 l.probe_active = false;

@@ -225,7 +225,15 @@ bool random_bytes(uint8_t* out, size_t len) {
     if (!out) return false;
     if (!len) return true;
 #ifdef _WIN32
-    return BCryptGenRandom(nullptr, out, ULONG(len), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
+    size_t got = 0;
+    while (got < len) {
+        size_t chunk = std::min<size_t>(len - got, 0x7FFFFFFFu);
+        if (BCryptGenRandom(nullptr, out + got, ULONG(chunk), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) {
+            return false;
+        }
+        got += chunk;
+    }
+    return true;
 #else
     size_t got = 0;
     while (got < len) {
