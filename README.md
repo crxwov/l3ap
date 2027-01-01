@@ -6,77 +6,102 @@
   <a href="CMakeLists.txt"><img src="https://img.shields.io/badge/core-C%2B%2B17%20%2B%20Go-18181a?style=flat-square" alt="C++17 + Go"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18181a?style=flat-square" alt="MIT License"></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/crxwov/l3ap/ci.yml?branch=main&style=flat-square&label=ci" alt="CI"></a>
+  <a href="https://github.com/crxwov/deytt.connect"><img src="https://img.shields.io/badge/client-deytt.%2Fconnect-18181a?style=flat-square" alt="deytt./connect"></a>
 </p>
 
-`l3ap/2` — многоуровневый анти-ТСПУ транспорт с нативным C++17-ядром и боевым Go-носителем (`go/`). снаружи маскируется под обычный `HTTP/3` (`ALPN: h3`, UDP) и `HTTP/2` (`ALPN: h2`, `uTLS` Chrome TLS 1.3 с нарезкой `ClientHello` на мелкие рекорды), а всё неавторизованное или повторённое байт-в-байт уходит на живой HTTPS decoy-сайт.
+<p align="center">
+  <sub>многоуровневый транспорт с обложкой <code>HTTP/3</code> / <code>HTTP/2</code>, активным decoy-прокси, защитой исходящих адресов и отзывом ключей по устройствам</sub><br>
+  <a href="#архитектура">архитектура</a> · <a href="#возможности">возможности</a> · <a href="#серверная-безопасность">безопасность</a> · <a href="#сборка-и-запуск">сборка</a> · <a href="#полевые-замеры">замеры</a> · <a href="SPEC.md">спецификация</a>
+</p>
 
-> **без сказок про «полный антидетект»**: наблюдатель на маршруте всё равно видит IP/ASN назначения, UDP или TCP, объём и тайминги. задача `l3ap/2` — убрать тривиальные маркеры протокола, пережить активное зондирование, резаный UDP, зависания после ~16 КБ и блокировки прямого IP.
+---
 
-### архитектура v1.2
+**l3ap/2** — боевой Go-носитель (`go/`) и нативное C++17-ядро, уже встроенные в [deytt./connect](https://github.com/crxwov/deytt.connect) (Android + Windows) и развёрнутые на нодах. снаружи выглядит как обычный `HTTP/3` (`ALPN: h3`, UDP) или `HTTP/2` (`ALPN: h2`, `uTLS` с нарезкой `ClientHello`), а всё неавторизованное или повторённое прозрачно уходит на живой HTTPS decoy-сайт.
+
+> **честно про угрозы**: наблюдатель на маршруте всё равно видит IP/ASN назначения, UDP/TCP, размеры пакетов и тайминги. задача `l3ap/2` — убрать очевидные сигнатуры, пережить активное зондирование, резаный UDP, залипания после ~16 КБ и блокировки прямых адресов.
+
+## архитектура
 
 ```mermaid
 flowchart LR
-    A["клиент (SOCKS5 TCP+UDP / l3aplib)"] -->|"Tier 0: direct-h3 (hop-порты)"| G["DecoyGate (HKDF + HMAC + replay)"]
-    A -.->|"Tier 1: direct-h2 (uTLS Chrome + frag)"| G
-    A -.->|"Tier 2: cascade-h2 (400ms Happy-Eyeballs)"| G
-    A -.->|"Tier 3: whitelist-split (CDN GET+POST)"| G
-    G -->|"валидный __Host-sid"| T["туннель + 256 КБ хвост TCP-докачки"]
+    C["клиент (SOCKS5 TCP+UDP / l3aplib)"] -->|"Tier 0: direct-h3 (hop-порты)"| G["DecoyGate (HKDF + HMAC + replay)"]
+    C -.->|"Tier 1: direct-h2 (uTLS + frag)"| G
+    C -.->|"Tier 2: cascade-h2 (400ms race)"| G
+    C -.->|"Tier 3: whitelist-split (GET+POST)"| G
+    G -->|"валидный __Host-sid"| P["OutboundPolicy + туннель"]
     G -->|"чужой запрос / повтор"| D["живой HTTPS origin"]
+    P -->|"разрешённый публичный IP"| T["цель (TCP / UDP / resume-ACK)"]
 ```
 
-- **4-уровневая лестница «машинист» (`go/internal/client/ladder.go`)**: `direct-h3` -> `direct-h2` -> `cascade-h2` -> `whitelist-split` с Happy-Eyeballs гонкой (`400 мс`). если прямой IP или UDP отваливается, соединение автоматически уходит на каскад или CDN-safe `split` и закрепляет победивший уровень.
-- **нарезка и маскировка (`go/internal/frag/`)**: `uTLS` Chrome TLS 1.3 (`HelloChrome_Auto`) поверх нарезки `ClientHello` на валидные `0x16` рекорды (`24..48` Б с джиттером `1..4 мс`), рандомный `InitialPacketSize` (`1200..1350` Б по RFC 9000), живые заголовки Chrome (ноль `Go-http-client`), вариативные чанки в первых `32 КБ` стрима (`0.00%` лишних заголовков) и рандомные `12..44 KiB` чанки в `split`.
-- **CDN-safe `split` (`Lane 2`)**: `GET` стрим вниз + `6` параллельных `POST`-чанков вверх с `syncBuf` reorder-буфером — работает через Cloudflare, nginx и буферизующие прокси.
-- **крипто-привязка и антиповторы (`decoy.cpp` / `go/internal/auth/`)**: `HKDF-SHA256` + `HMAC-SHA256` cookie `__Host-sid` (`strict` base64url), constant-time проверка, окно `±30 с`, кэш повторов (Go: до `262144` записей), sliding-window на `64` эпохи для параллельных потоков.
-- **UDP, port hopping и ограниченная TCP-докачка**:
-  - `ModeUDPRelay` (`0x05`) + RFC 1928 `SOCKS5 UDP ASSOCIATE` + `EnableDatagrams: true` + `200 мс` write deadline
-  - `hop_ports` на сервере + `PortHopper` на клиенте (ротация при сбое без `iptables`)
-  - `ModeTCPProxyResumable` (`0x08`) + `ModeResume` (`0x07`) восстанавливают чтение вниз на резервной полосе; автоматический TCP-путь включает это только на `LaneH3` при `LaneMode == "auto"`. Новый клиент отдельно предлагает `L3AP-Resume-Ack: v1`, подтверждает ACK0 и отправляет cumulative ACK только для байтов, возвращённых приложению. Сервер удерживает до `256 KiB` неподтверждённых байт и останавливает чтение целевого TCP, пока не освободится окно.
-  - Если начальный ответ не содержит `L3AP-Resume-Ack: v1` (старый сервер или потерянный capability header), клиент остаётся в legacy-режиме; сервер, который вошёл в candidate, сам переключается на legacy через `10 с`. Явный результат ACK0 `legacy` тоже оставляет legacy-поведение. Потерянный или неполный результат ACK0 повторяется с тем же offset; если клиент не подтвердит результат за `8 с`, он завершает открытие с ошибкой. Legacy resume остаётся best effort: при вытеснении данных повтор со смещением вне хвоста получит `416`.
-  - ACK/backpressure защищают только downstream. Upstream writer остаётся в исходном двунаправленном запросе и не replay-ится при миграции, поэтому это не гарантия бесшовного full-duplex TCP. Сервер держит до `256` resume-сессий и закрывает отсоединённый TCP-сеанс через `15 с`.
-  - `512 KiB` EWMA `ProbeAndSelectLane` + фоновый `StartMonitor` и `TriggerReprobe()` при смене сети (`Wi-Fi <-> LTE`)
-- **встраивание в `deytt./connect`**: [go/pkg/l3aplib](go/pkg/l3aplib/lib.go) (`StartWithProtector`, RFC 1929 auth SOCKS5, `ProtectFD` для Android `VpnService`, счётчики трафика).
+## возможности
 
-### полевые замеры (Россия -> Финляндия, `fl-vpn:18443`)
+| слой | что внутри |
+|---|---|
+| **лестница маршрутов** | `direct-h3` → `direct-h2` → `cascade-h2` → `whitelist-split` с Happy-Eyeballs гонкой (`400 мс`), уважает `LaneMode` и `PickLane()` |
+| **выбор полосы и EWMA** | `512 KiB` проба, гистерезис по EWMA, мгновенный короткий EOF больше не помечается как `Stalled16K`, таймер залипания не рвёт молчащий `ModeUDPRelay` |
+| **нарезка и заголовки** | `uTLS` Chrome 133 поверх нарезки `ClientHello` на валидные `0x16` рекорды (`24..48` Б), случайный `InitialPacketSize` (`1200..1350` Б), случайные `12..44 KiB` чанки в `split` |
+| **CDN-safe split** | `GET` стрим вниз + `6` параллельных `POST`-чанков вверх с reorder-буфером — работает через буферизующие прокси и CDN |
+| **TCP-докачка (ACK v1)** | `ModeTCPProxyResumable` (`0x08`) + `ModeResume` (`0x07`) + `L3AP-Resume-Ack: v1`: окно `256 KiB` вниз с backpressure, отмена набора по `r.Context()`, честный `io.ErrUnexpectedEOF` при недоборе известной длины |
+| **UDP и port hopping** | `ModeUDPRelay` (`0x05`), RFC 1928 `SOCKS5 UDP ASSOCIATE`, `hop_ports` + `PortHopper` при сбоях без `iptables` |
+| **учёт трафика** | живые счётчики `countingWriter` в SOCKS5 для открытых TCP и обеих сторон UDP + серверный `SubjectStats(credID)` |
+| **встраивание** | `go/pkg/l3aplib` (`StartWithProtector`, `ProtectFD` для Android `VpnService`, RFC 1929 auth SOCKS5) |
 
-живой HTTPS decoy (`200 OK`, валидный LE-сертификат, `Server: nginx`, `Alt-Svc: h3=":18443"`), `probes: 8/8 ok` (полное совпадение с origin и отказ повторам), зона `64k` пройдена везде, `loss: 0/30`:
+## серверная безопасность
 
-| сеть | режим | `h3` (down / up / multi) | `h2` (down / up / multi) | `split` (down / up / multi) |
-|---|---|---:|---:|---:|
-| **МТС LTE** (`v1.1`, `frag=true`) | hop-порты | `57.37 / 11.65 / 78.54 Мбит/с` | `65.20 / 11.86 / 69.34 Мбит/с` | `51.74 / 9.59 / 58.03 Мбит/с` |
-| **МТС LTE** (`v1.2`, `frag=true`) | рандом `split` + EWMA | `11.76 / 7.00 / 17.07 Мбит/с` | `59.14 / 4.85 / 58.29 Мбит/с` | `60.97 / 9.33 / 56.03 Мбит/с` |
-| **Windows / домашний ISP** (`frag=true`) | auto-lane `512 KiB` | `5.52 / 7.20 / 7.42 Мбит/с` | `65.36 / 12.49 / 75.28 Мбит/с` | — |
+- **фильтр исходящих назначений (`go/internal/server/outbound.go`)**: проверяются конечные IP после DNS (включая IPv4-mapped IPv6), блокируются loopback, private, link-local, multicast, unspecified, свои интерфейсные адреса и спец-диапазоны IANA (`100.64.0.0/10`, `192.0.2.0/24`, `198.18.0.0/15`, `2001:db8::/32` и др.), а также `blocked_outbound_cidrs`. TCP подключается к уже проверенному IP-литералу без повторного DNS. работает в TCP, resumable TCP, UDP и `split`.
+- **мульти-ключи и отзыв (`go/internal/auth/auth.go`)**: поддержка `credentials` (отдельный `id`, `account_id`, `psk_hex` на устройство) при полной обратной совместимости с одиночным `psk_hex`. постоянное по времени сравнение ключей, привязка `credID` к `SessionID`, отзыв одного устройства мгновенно отменяет его активные стримы и resumable-сессии, не задевая остальные устройства аккаунта.
+- **антиповторы и decoy**: `HKDF-SHA256` + `HMAC-SHA256` cookie `__Host-sid` (`strict` base64url), окно `±30 с`, кэш повторов до `262144` записей, скользящее окно `64` эпох.
 
-на домашнем провайдере `auto-lane 512 KiB` сам поймал UDP-шейпер (`h3=1472.7ms` vs `h2=525.1ms`) и ушёл на `h2` (`loc=FI`). на МТС LTE после пайплайна аплоад в `split` вырос с `2.69` до `9.59 Мбит/с` (`3.6x`).
+## сборка и запуск
 
-### сборка и запуск
-
-**Go-носитель (`go/`):**
+### Go-носитель (`go/`)
 
 ```sh
 cd go
-go test -v -count=1 ./...
-go build -o l3ap ./cmd/l3ap
+go test -race -count=1 ./...
+go build -trimpath -ldflags="-s -w" -o l3ap-server ./cmd/l3ap
 
-# генерация PSK
-./l3ap gen-psk
+# генерация 32-байтного PSK
+./l3ap-server gen-psk
 
-# сервер (config.json с listen_port, tunnel_path, psk_hex, cert_path, key_path, decoy_upstream, hop_ports)
-./l3ap server --config /etc/l3ap/config.json
+# запуск сервера
+./l3ap-server server --config /etc/l3ap/config.json
+```
 
-# клиент с 4-уровневой лестницей и авторизованным SOCKS5 (секреты через env)
-L3AP_PSK=<hex> ./l3ap client \
+минимальный `config.json`:
+
+```json
+{
+  "listen_host": "0.0.0.0",
+  "listen_port": 18443,
+  "tunnel_path": "/api/v1/sync",
+  "psk_hex": "<64 hex chars or use credentials below>",
+  "credentials": [
+    { "id": "device-a1", "account_id": "acc-1", "psk_hex": "<64 hex chars>" }
+  ],
+  "blocked_outbound_cidrs": [],
+  "cert_path": "/etc/l3ap/fullchain.pem",
+  "key_path": "/etc/l3ap/privkey.pem",
+  "decoy_upstream": "http://127.0.0.1:8080",
+  "shape_streams": true,
+  "hop_ports": [18450, 18451, 18452]
+}
+```
+
+клиент с 4-уровневой лестницей и бенчмарк:
+
+```sh
+L3AP_PSK=<hex> ./l3ap-server client \
   --server host:18443 --sni host \
-  --hop-ports 18443,18450,18451,18452,18453 \
+  --hop-ports 18443,18450,18451,18452 \
   --cascade cascade-host:18443 --cascade-sni cascade-host \
   --whitelist cdn-host:443 --whitelist-sni cdn-host \
   --lane auto --frag=true --socks 127.0.0.1:10808
 
-# полевой бенчмарк (active probes + RTT/jitter + 64k + down/up/multi на h3, h2, split)
-L3AP_PSK=<hex> ./l3ap bench --server host:18443 --sni host --hop-ports 18443,18450,18451 --frag=true
+L3AP_PSK=<hex> ./l3ap-server bench --server host:18443 --sni host --hop-ports 18443,18450,18451 --frag=true
 ```
 
-**C++17-ядро (Linux):**
+### C++17-ядро (Linux)
 
 ```sh
 g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror crypto.cpp decoy.cpp l3ap.cpp tun_linux.cpp test_core.cpp -o test_core
@@ -84,10 +109,24 @@ g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror crypto.cpp decoy.cpp l3ap.cp
 g++ -std=c++17 -O2 -shared -fPIC -Wall -Wextra -Wpedantic -Werror crypto.cpp decoy.cpp l3ap.cpp tun_linux.cpp lab_bridge.cpp -o libl3ap.so
 ```
 
-### что дальше
+## полевые замеры
+
+Россия → Финляндия (`fl-vpn:18443`), живой HTTPS decoy (`200 OK`, валидный LE-сертификат, `Alt-Svc: h3=":18443"`), `probes: 8/8 ok`, зона `64k` пройдена, `loss: 0/30`:
+
+| сеть | режим | `h3` (down / up / multi) | `h2` (down / up / multi) | `split` (down / up / multi) |
+|---|---|---:|---:|---:|
+| **МТС LTE** (`v1.1`, `frag=true`) | hop-порты | `57.37 / 11.65 / 78.54` | `65.20 / 11.86 / 69.34` | `51.74 / 9.59 / 58.03` |
+| **МТС LTE** (`v1.2`, `frag=true`) | рандом `split` + EWMA | `11.76 / 7.00 / 17.07` | `59.14 / 4.85 / 58.29` | `60.97 / 9.33 / 56.03` |
+| **домашний ISP** (`frag=true`) | auto-lane `512 KiB` | `5.52 / 7.20 / 7.42` | `65.36 / 12.49 / 75.28` | — |
+
+значения в Мбит/с. на домашнем провайдере `auto-lane 512 KiB` сам поймал UDP-шейпер и ушёл на `h2`. на МТС LTE пайплайн поднял аплоад в `split` с `2.69` до `9.59 Мбит/с` (`3.6×`).
+
+## что дальше
 
 - оценка `apernet/quic-go` (Brutal / BBR CC) для стабильного `h3` при `5–15%` потерь на LTE
-- полевой A/B прогон `l3ap/2` против `Hysteria 2`, `TrustTunnel` и `VLESS+REALITY` на одной сети
-- подключение `L3apProxyBackend` к переключателю маршрутов в UI `deytt./connect`
+- честный полевой A/B против `Hysteria 2`, `TrustTunnel` и `VLESS+REALITY` на независимых сетях и устройствах
+- расширение полевых замеров заметности сеанса и ограничение фонового трафика на мобильных сетях
 
-[спецификация](SPEC.md) · [план](ROADMAP.md) · [исследования](lab/INDEX.md) · [обзор протоколов](research/index.md) · [выкладка](deploy/DEPLOY.md) · [MIT](LICENSE)
+<p align="center">
+  <a href="SPEC.md">спецификация</a> · <a href="deploy/DEPLOY.md">выкладка</a> · <a href="lab/INDEX.md">исследования</a> · <a href="research/index.md">обзор протоколов</a> · <a href="LICENSE">MIT</a>
+</p>

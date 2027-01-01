@@ -1,34 +1,59 @@
-# выкладка изолированного тест-стенда l3ap/2
+# выкладка `l3ap-server` (Go)
 
-пакет рассчитан на отдельный тестовый порт (`18443/tcp` и `18443/udp`), чтобы не задеть рабочий VPN (`:443`, `:8443`, `nginx`, `xray`, `hysteria`).
+боевой сервер работает как статический бинарь `/opt/l3ap/l3ap-server` под `systemd` (`l3ap-server.service`) с конфигом `/etc/l3ap/config.json`.
 
-## что уже собрано
+## сборка бинаря
 
-- `libl3ap.so` для `x86_64-linux-gnu` собирается прямо через Zig 0.14.1 (`zig c++ -std=c++17 -O2 -shared -fPIC -target x86_64-linux-gnu crypto.cpp decoy.cpp l3ap.cpp tun_linux.cpp lab_bridge.cpp -o libl3ap.so`)
-- `transport/l3ap_node.py` поднимает `h3` (UDP) + `h2` (TLS/TCP) и проксирует всё неавторизованное на живой HTTP-источник (`decoy_upstream_host:decoy_upstream_port`)
+```sh
+cd go
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o l3ap-server-linux-amd64 ./cmd/l3ap
+```
 
-## порядок запуска на тестовой ноде
+## структура `/etc/l3ap/config.json`
 
-1. поднять или указать существующий живой локальный HTTP-сайт на `127.0.0.1:8080` (не заглушку, а реальное приложение или зеркало)
-2. выпустить валидный TLS-сертификат на тестовый домен/поддомен (self-signed годится только для локальной проверки)
-3. перенести каталог `l3ap` и `libl3ap.so` на выбранный тестовый VPS, запустить:
-   ```sh
-   sudo bash deploy/install.sh /path/to/libl3ap.so /path/to/fullchain.pem /path/to/privkey.pem
-   ```
-4. проверить `/etc/l3ap/config.json` (не светить `psk_hex` в гите и логах), открыть только тестовый порт `18443/tcp` и `18443/udp`
-5. запустить и проверить:
-   ```sh
-   sudo systemctl enable --now l3ap-server
-   sudo bash deploy/verify.sh 18443 127.0.0.1
-   ```
-6. откат:
-   ```sh
-   sudo bash deploy/rollback.sh
-   ```
+```json
+{
+  "listen_host": "0.0.0.0",
+  "listen_port": 18443,
+  "tunnel_path": "/api/v1/sync",
+  "psk_hex": "<64 hex chars>",
+  "credentials": [
+    { "id": "device-a1", "account_id": "acc-1", "psk_hex": "<64 hex chars>" }
+  ],
+  "blocked_outbound_cidrs": [],
+  "cert_path": "/etc/l3ap/fullchain.pem",
+  "key_path": "/etc/l3ap/privkey.pem",
+  "decoy_upstream": "http://127.0.0.1:8080",
+  "shape_streams": true,
+  "hop_ports": [18450, 18451, 18452]
+}
+```
 
-## честные ограничения до прода
+- не коммитьте `config.json`, `psk_hex`, `credentials` и приватные ключи в git
+- исходящие обращения к loopback, private, link-local, multicast, адресам локальных интерфейсов и спец-диапазонам IANA заблокированы по умолчанию; `allowed_outbound_cidrs` включать только для явных изолированных профилей/тестов
+- если заданы `credentials`, рекомендуется выдавать отдельный ключ на каждое устройство
 
-- `l3ap_node.py` использует `aioquic` + `OpenSSL`, это стенд для полевых замеров и проверки живого прокси-прикрытия, не имитация Chrome `JA4Q` / `GREASE`
-- для боевого клиента следующей фазой нужен либо внешний стек Chromium (`Cronet`/`net/`), либо нативный `h3` + `h2` транспорт с прямой передачей Split-L4 на `STREAM` без 16-байтного заголовка (см. `lab/v2/ab_results.json`)
-- прозрачная клиентская терминация TCP (`lwIP`/`smoltcp` поверх OS TUN) ещё не подключена
-- прежде чем включать в основной клиент, нужен честный полевой A/B прогон с `CONNECT-IP`, `TrustTunnel` и `VLESS+REALITY` на проводе и LTE (рукопожатие, прохождение `>32KB`, полный сеанс, активное сканирование)
+## обновление бинаря на ноде (с откатом)
+
+```sh
+scp l3ap-server-linux-amd64 <host>:/opt/l3ap/l3ap-server.new
+ssh <host> '
+  set -e
+  cp -a /opt/l3ap/l3ap-server /opt/l3ap/l3ap-server.bak
+  chmod 755 /opt/l3ap/l3ap-server.new
+  mv /opt/l3ap/l3ap-server.new /opt/l3ap/l3ap-server
+  if ! systemctl restart l3ap-server.service || ! sleep 2 || ! systemctl is-active --quiet l3ap-server.service; then
+    mv /opt/l3ap/l3ap-server.bak /opt/l3ap/l3ap-server
+    systemctl restart l3ap-server.service
+    journalctl -u l3ap-server.service -n 20 --no-pager
+    exit 1
+  fi
+  systemctl is-active l3ap-server.service
+  journalctl -u l3ap-server.service -n 5 --no-pager
+'
+```
+
+## проверка и ограничения
+
+- убедитесь, что `l3ap-server.service` в статусе `active`, а `decoy_upstream` отдаёт валидный ответ живого сайта
+- `l3ap/2` не заменяет сетевую изоляцию самого хоста: дополнительно ограничивайте доступ процесса к внутренним сервисам на уровне firewall

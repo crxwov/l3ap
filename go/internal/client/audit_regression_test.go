@@ -182,10 +182,16 @@ func TestAuditProbeHistory(t *testing.T) {
 	// Seed EWMA history where H2 is dramatically faster than H3.
 	for i := 0; i < 10; i++ {
 		c.RecordThroughput(LaneH3, 512*1024, 500*time.Millisecond)
-		c.RecordThroughput(LaneH2, 512*1024, 20*time.Millisecond)
+		c.RecordThroughput(LaneH2, 512*1024, 15*time.Millisecond)
 	}
-	c.h3Client = &http.Client{Transport: probeRoundTripper(successfulProbe)}
-	c.h2Client = &http.Client{Transport: probeRoundTripper(successfulProbe)}
+	c.h3Client = &http.Client{Transport: probeRoundTripper(func(req *http.Request) (*http.Response, error) {
+		time.Sleep(25 * time.Millisecond)
+		return successfulProbe(req)
+	})}
+	c.h2Client = &http.Client{Transport: probeRoundTripper(func(req *http.Request) (*http.Response, error) {
+		time.Sleep(40 * time.Millisecond)
+		return successfulProbe(req)
+	})}
 
 	chosen, _, _, h3Err, h2Err := c.ProbeAndSelectLane(context.Background())
 	if h3Err != nil || h2Err != nil {
