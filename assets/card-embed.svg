@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="112" viewBox="0 0 320 112" role="img" aria-label="боевой стек">
+  <rect x="1" y="1" width="318" height="110" rx="14" fill="#191919" stroke="#414141"/>
+  <defs>
+    <clipPath id="edge"><rect x="2" y="2" width="316" height="108" rx="13"/></clipPath>
+    <linearGradient id="fade"><stop stop-color="#777" stop-opacity=".04"/><stop offset="1" stop-color="#777" stop-opacity=".32"/></linearGradient>
+  </defs>
+  <g clip-path="url(#edge)" fill="none" stroke="url(#fade)">
+    <path d="M261 67h45v25h-45zm15 0v25m15-25v25m-30-13h45" opacity=".8"/>
+  </g>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="20" y="31" fill="#F5F5F5" font-size="16" font-weight="600">боевой стек</text>
+    <text x="20" y="51" fill="#9A9A9A" font-size="12">работает в deytt./connect на android и windows</text>
+    <rect x="20" y="69" width="40" height="24" rx="6" fill="#292929"/>
+    <text x="40" y="85" text-anchor="middle" font-size="11.5" fill="#D9D9D9">go</text>
+    <rect x="66" y="69" width="54" height="24" rx="6" fill="#292929"/>
+    <text x="93" y="85" text-anchor="middle" font-size="11.5" fill="#D9D9D9">c++17</text>
+    <rect x="126" y="69" width="56" height="24" rx="6" fill="#292929"/>
+    <text x="154" y="85" text-anchor="middle" font-size="11.5" fill="#D9D9D9">l3aplib</text>
+    <rect x="188" y="69" width="56" height="24" rx="6" fill="#292929"/>
+    <text x="216" y="85" text-anchor="middle" font-size="11.5" fill="#D9D9D9">socks5</text>
+  </g>
+</svg>

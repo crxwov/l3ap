@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="152" height="45" viewBox="0 0 152 45" role="img" aria-label="безопасность">
+  <rect x="1.5" y="1.5" width="149" height="42" rx="14" fill="#171717" stroke="#353535"/>
+  <path d="M27 13.5l7 2.8v5.2c0 4.6-2.9 8.1-7 9.8-4.1-1.7-7-5.2-7-9.8v-5.2l7-2.8z" fill="none" stroke="#A0A0A0" stroke-width="1.5" stroke-linejoin="round"/>
+  <text x="46" y="27.5" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="13.5" font-weight="500">безопасность</text>
+</svg>

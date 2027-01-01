@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="114" height="45" viewBox="0 0 114 45" role="img" aria-label="сборка">
+  <rect x="1.5" y="1.5" width="111" height="42" rx="14" fill="#171717" stroke="#353535"/>
+  <path d="M21 18l5 4.5-5 4.5M29 27h7" fill="none" stroke="#A0A0A0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="47" y="27.5" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="13.5" font-weight="500">сборка</text>
+</svg>

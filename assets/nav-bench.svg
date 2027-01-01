@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="118" height="45" viewBox="0 0 118 45" role="img" aria-label="замеры">
+  <rect x="1.5" y="1.5" width="115" height="42" rx="14" fill="#171717" stroke="#353535"/>
+  <path d="M20 27h3v-6h-3zm6 0h3V16h-3zm6 0h3v-9h-3z" fill="none" stroke="#A0A0A0" stroke-width="1.4" stroke-linejoin="round"/>
+  <text x="47" y="27.5" fill="#E6E6E6" font-family="Segoe UI,Arial,sans-serif" font-size="13.5" font-weight="500">замеры</text>
+</svg>

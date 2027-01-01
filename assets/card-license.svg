@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="88" viewBox="0 0 320 88" role="img" aria-label="gnu gpl-3.0-or-later">
+  <rect x="1" y="1" width="318" height="86" rx="14" fill="#191919" stroke="#414141"/>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="20" y="34" fill="#F5F5F5" font-size="16" font-weight="600">gnu gpl-3.0-or-later</text>
+    <text x="20" y="57" fill="#9A9A9A" font-size="12">исходный код открыт под лицензией gnu gpl v3</text>
+  </g>
+</svg>
