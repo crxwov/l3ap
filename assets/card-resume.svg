@@ -1,22 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="320" height="112" viewBox="0 0 320 112" role="img" aria-label="докачка и udp">
-  <rect x="1" y="1" width="318" height="110" rx="14" fill="#191919" stroke="#414141"/>
+  <rect x="1" y="1" width="318" height="110" rx="14" fill="#17171a" stroke="#36363e"/>
   <defs>
     <clipPath id="edge"><rect x="2" y="2" width="316" height="108" rx="13"/></clipPath>
-    <linearGradient id="fade"><stop stop-color="#777" stop-opacity=".04"/><stop offset="1" stop-color="#777" stop-opacity=".32"/></linearGradient>
+    <pattern id="cd3" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="0.8" fill="#2f2f38"/></pattern>
   </defs>
-  <g clip-path="url(#edge)" fill="none" stroke="url(#fade)">
-    <path d="M254 88a24 24 0 1 1 24 0m-4 4 8-4-4-8" opacity=".8"/>
-  </g>
+  <rect x="210" y="2" width="108" height="60" fill="url(#cd3)" clip-path="url(#edge)" opacity="0.65"/>
   <g font-family="Segoe UI,Arial,sans-serif">
-    <text x="20" y="31" fill="#F5F5F5" font-size="16" font-weight="600">докачка и udp</text>
-    <text x="20" y="51" fill="#9A9A9A" font-size="12">окно ack с backpressure и port hopping</text>
-    <rect x="20" y="69" width="52" height="24" rx="6" fill="#292929"/>
-    <text x="46" y="85" text-anchor="middle" font-size="11.5" fill="#D9D9D9">ack v1</text>
-    <rect x="78" y="69" width="58" height="24" rx="6" fill="#292929"/>
-    <text x="107" y="85" text-anchor="middle" font-size="11.5" fill="#D9D9D9">256 KiB</text>
-    <rect x="142" y="69" width="66" height="24" rx="6" fill="#292929"/>
-    <text x="175" y="85" text-anchor="middle" font-size="11.5" fill="#D9D9D9">udp relay</text>
-    <rect x="214" y="69" width="68" height="24" rx="6" fill="#292929"/>
-    <text x="248" y="85" text-anchor="middle" font-size="11.5" fill="#D9D9D9">hop ports</text>
+    <circle cx="23" cy="25.5" r="2.8" fill="#e52b20"/>
+    <text x="33" y="30" fill="#f4f4f6" font-size="15.5" font-weight="600">докачка и udp</text>
+    <text x="20" y="51" fill="#9a9aa4" font-size="11.8">окно ack с backpressure и port hopping</text>
+    <rect x="20" y="69" width="52" height="24" rx="6" fill="#26262d"/>
+    <text x="46" y="85" text-anchor="middle" font-size="11.5" fill="#d9d9e0">ack v1</text>
+    <rect x="78" y="69" width="58" height="24" rx="6" fill="#26262d"/>
+    <text x="107" y="85" text-anchor="middle" font-size="11.5" fill="#d9d9e0">256 KiB</text>
+    <rect x="142" y="69" width="66" height="24" rx="6" fill="#26262d"/>
+    <text x="175" y="85" text-anchor="middle" font-size="11.5" fill="#d9d9e0">udp relay</text>
+    <rect x="214" y="69" width="68" height="24" rx="6" fill="#26262d"/>
+    <text x="248" y="85" text-anchor="middle" font-size="11.5" fill="#d9d9e0">hop ports</text>
   </g>
 </svg>

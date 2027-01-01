@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="88" viewBox="0 0 320 88" role="img" aria-label="deytt./connect">
+  <rect x="1" y="1" width="318" height="86" rx="14" fill="#17171a" stroke="#36363e"/>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <circle cx="23" cy="30" r="2.8" fill="#e52b20"/>
+    <text x="33" y="34.5" fill="#f4f4f6" font-size="15.5" font-weight="600">deytt./connect</text>
+    <text x="20" y="58" fill="#9a9aa4" font-size="11.8">android и windows клиент с поддержкой l3ap/2</text>
+  </g>
+</svg>

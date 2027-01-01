@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="272" viewBox="0 0 880 272" role="img" aria-label="архитектура l3ap/2">
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="0.9" fill="#28282e"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1 1.5L8.5 5 1 8.5" fill="none" stroke="#8a8a94" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1 1.5L8.5 5 1 8.5" fill="none" stroke="#e52b20" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="879" height="271" rx="16" fill="#121214" stroke="#2c2c32"/>
+  <rect x="1" y="1" width="878" height="270" rx="15.5" fill="url(#grid)" opacity="0.65"/>
+
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <!-- Client -->
+    <rect x="28" y="88" width="146" height="96" rx="12" fill="#1a1a1e" stroke="#3a3a42"/>
+    <circle cx="44" cy="108" r="3" fill="#e52b20"/>
+    <text x="54" y="112" fill="#f4f4f6" font-size="14" font-weight="600">клиент</text>
+    <text x="42" y="138" fill="#a2a2ac" font-size="11.5">socks5 tcp + udp</text>
+    <text x="42" y="156" fill="#a2a2ac" font-size="11.5">l3aplib · ewma</text>
+    <text x="42" y="172" fill="#70707a" font-size="10.5">deytt./connect</text>
+
+    <!-- Ladder tiers -->
+    <rect x="228" y="34" width="190" height="204" rx="12" fill="#17171b" stroke="#32323a"/>
+    <text x="246" y="57" fill="#9a9aa4" font-size="11" font-weight="600">400 ms happy-eyeballs</text>
+
+    <rect x="244" y="70" width="158" height="32" rx="7" fill="#222228" stroke="#e52b20" stroke-opacity="0.65"/>
+    <text x="256" y="90" fill="#f4f4f6" font-size="11.5">tier 0 · direct-h3 (hop)</text>
+
+    <rect x="244" y="110" width="158" height="32" rx="7" fill="#222228" stroke="#3a3a42"/>
+    <text x="256" y="130" fill="#d8d8de" font-size="11.5">tier 1 · direct-h2 (utls)</text>
+
+    <rect x="244" y="150" width="158" height="32" rx="7" fill="#222228" stroke="#3a3a42"/>
+    <text x="256" y="170" fill="#d8d8de" font-size="11.5">tier 2 · cascade-h2</text>
+
+    <rect x="244" y="190" width="158" height="32" rx="7" fill="#222228" stroke="#3a3a42"/>
+    <text x="256" y="210" fill="#d8d8de" font-size="11.5">tier 3 · split (get+post)</text>
+
+    <!-- DecoyGate -->
+    <rect x="472" y="88" width="154" height="96" rx="12" fill="#1a1a1e" stroke="#3a3a42"/>
+    <circle cx="488" cy="108" r="3" fill="#e52b20"/>
+    <text x="498" y="112" fill="#f4f4f6" font-size="14" font-weight="600">DecoyGate</text>
+    <text x="486" y="138" fill="#a2a2ac" font-size="11.5">hkdf + hmac cookie</text>
+    <text x="486" y="156" fill="#a2a2ac" font-size="11.5">replay + multi-key</text>
+    <text x="486" y="172" fill="#70707a" font-size="10.5">__Host-sid · ±30s</text>
+
+    <!-- OutboundPolicy -->
+    <rect x="684" y="42" width="168" height="82" rx="12" fill="#1a1a1e" stroke="#3a3a42"/>
+    <circle cx="700" cy="63" r="3" fill="#e52b20"/>
+    <text x="710" y="67" fill="#f4f4f6" font-size="13.5" font-weight="600">OutboundPolicy</text>
+    <text x="698" y="91" fill="#a2a2ac" font-size="11.5">dns → ip filter</text>
+    <text x="698" y="109" fill="#a2a2ac" font-size="11.5">tcp · udp · ack v1</text>
+
+    <!-- Decoy origin -->
+    <rect x="684" y="148" width="168" height="82" rx="12" fill="#17171b" stroke="#2f2f36" stroke-dasharray="4 3"/>
+    <text x="698" y="175" fill="#d0d0d8" font-size="13.5" font-weight="600">live HTTPS origin</text>
+    <text x="698" y="198" fill="#8b8b96" font-size="11.5">невалидный запрос</text>
+    <text x="698" y="216" fill="#8b8b96" font-size="11.5">или повтор cookie</text>
+
+    <!-- Arrows -->
+    <line x1="174" y1="136" x2="225" y2="136" stroke="#8a8a94" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <line x1="418" y1="136" x2="469" y2="136" stroke="#e52b20" stroke-width="1.6" marker-end="url(#arrow-red)"/>
+    <path d="M626 116 L652 116 L652 83 L681 83" fill="none" stroke="#e52b20" stroke-width="1.6" marker-end="url(#arrow-red)"/>
+    <path d="M626 156 L652 156 L652 189 L681 189" fill="none" stroke="#787882" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+    <text x="633" y="75" fill="#e52b20" font-size="10">ok</text>
+    <text x="633" y="203" fill="#7c7c86" font-size="10">decoy</text>
+  </g>
+</svg>

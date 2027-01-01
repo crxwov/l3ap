@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="246" viewBox="0 0 680 246" role="img" aria-label="полевые замеры down мбит/с">
+  <defs>
+    <pattern id="bgrid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="0.85" fill="#26262c"/>
+    </pattern>
+  </defs>
+  <rect x="0.5" y="0.5" width="679" height="245" rx="16" fill="#121214" stroke="#2c2c32"/>
+  <rect x="1" y="1" width="678" height="244" rx="15.5" fill="url(#bgrid)" opacity="0.6"/>
+
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <circle cx="28" cy="28" r="3" fill="#e52b20"/>
+    <text x="38" y="32" fill="#f4f4f6" font-size="13.5" font-weight="600">fl-vpn:18443 · скорость загрузки (мбит/с, down)</text>
+    <text x="652" y="32" text-anchor="end" fill="#7f7f8a" font-size="11">probes 8/8 · loss 0/30</text>
+
+    <!-- Legend -->
+    <rect x="28" y="48" width="10" height="10" rx="2" fill="#e52b20"/>
+    <text x="44" y="57" fill="#b4b4be" font-size="11">лучший канал</text>
+    <rect x="136" y="48" width="10" height="10" rx="2" fill="#46464f"/>
+    <text x="152" y="57" fill="#b4b4be" font-size="11">остальные каналы</text>
+
+    <!-- Row group 1: MTS LTE v1.1 -->
+    <text x="28" y="92" fill="#e6e6ec" font-size="12" font-weight="600">МТС LTE · v1.1</text>
+    <text x="28" y="108" fill="#7e7e88" font-size="10.5">frag + hop-порты</text>
+    <!-- h3: 57.37 / 70 * 380 = 311 -->
+    <text x="164" y="84" fill="#9e9ea8" font-size="10.5">h3</text>
+    <rect x="190" y="74" width="380" height="11" rx="3" fill="#202026"/>
+    <rect x="190" y="74" width="311" height="11" rx="3" fill="#46464f"/>
+    <text x="582" y="84" fill="#c8c8d2" font-size="10.5">57.4</text>
+    <!-- h2: 65.20 / 70 * 380 = 354 -->
+    <text x="164" y="100" fill="#f4f4f6" font-size="10.5" font-weight="600">h2</text>
+    <rect x="190" y="90" width="380" height="11" rx="3" fill="#202026"/>
+    <rect x="190" y="90" width="354" height="11" rx="3" fill="#e52b20"/>
+    <text x="582" y="100" fill="#f4f4f6" font-size="10.5" font-weight="600">65.2</text>
+    <!-- split: 51.74 / 70 * 380 = 281 -->
+    <text x="164" y="116" fill="#9e9ea8" font-size="10.5">split</text>
+    <rect x="190" y="106" width="380" height="11" rx="3" fill="#202026"/>
+    <rect x="190" y="106" width="281" height="11" rx="3" fill="#46464f"/>
+    <text x="582" y="116" fill="#c8c8d2" font-size="10.5">51.7</text>
+
+    <!-- Row group 2: MTS LTE v1.2 -->
+    <line x1="28" y1="130" x2="652" y2="130" stroke="#24242a"/>
+    <text x="28" y="156" fill="#e6e6ec" font-size="12" font-weight="600">МТС LTE · v1.2</text>
+    <text x="28" y="172" fill="#7e7e88" font-size="10.5">рандом split + ewma</text>
+    <!-- h3: 11.76 -> 64 -->
+    <text x="164" y="148" fill="#9e9ea8" font-size="10.5">h3</text>
+    <rect x="190" y="138" width="380" height="11" rx="3" fill="#202026"/>
+    <rect x="190" y="138" width="64" height="11" rx="3" fill="#46464f"/>
+    <text x="582" y="148" fill="#c8c8d2" font-size="10.5">11.8</text>
+    <!-- h2: 59.14 -> 321 -->
+    <text x="164" y="164" fill="#9e9ea8" font-size="10.5">h2</text>
+    <rect x="190" y="154" width="380" height="11" rx="3" fill="#202026"/>
+    <rect x="190" y="154" width="321" height="11" rx="3" fill="#46464f"/>
+    <text x="582" y="164" fill="#c8c8d2" font-size="10.5">59.1</text>
+    <!-- split: 60.97 -> 331 -->
+    <text x="164" y="180" fill="#f4f4f6" font-size="10.5" font-weight="600">split</text>
+    <rect x="190" y="170" width="380" height="11" rx="3" fill="#202026"/>
+    <rect x="190" y="170" width="331" height="11" rx="3" fill="#e52b20"/>
+    <text x="582" y="180" fill="#f4f4f6" font-size="10.5" font-weight="600">61.0</text>
+
+    <!-- Row group 3: Home ISP -->
+    <line x1="28" y1="194" x2="652" y2="194" stroke="#24242a"/>
+    <text x="28" y="216" fill="#e6e6ec" font-size="12" font-weight="600">домашний ISP</text>
+    <text x="28" y="232" fill="#7e7e88" font-size="10.5">auto-lane 512 KiB</text>
+    <!-- h3: 5.52 -> 30 -->
+    <text x="164" y="212" fill="#9e9ea8" font-size="10.5">h3</text>
+    <rect x="190" y="202" width="380" height="11" rx="3" fill="#202026"/>
+    <rect x="190" y="202" width="30" height="11" rx="3" fill="#46464f"/>
+    <text x="582" y="212" fill="#c8c8d2" font-size="10.5">5.5</text>
+    <!-- h2: 65.36 -> 355 -->
+    <text x="164" y="228" fill="#f4f4f6" font-size="10.5" font-weight="600">h2</text>
+    <rect x="190" y="218" width="380" height="11" rx="3" fill="#202026"/>
+    <rect x="190" y="218" width="355" height="11" rx="3" fill="#e52b20"/>
+    <text x="582" y="228" fill="#f4f4f6" font-size="10.5" font-weight="600">65.4</text>
+  </g>
+</svg>

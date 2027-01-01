@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="l3ap.svg" alt="l3ap" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/l3ap-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="l3ap.svg">
+    <img src="l3ap.svg" alt="l3ap" width="100%">
+  </picture>
 </p>
 
 <p align="center">
@@ -16,15 +20,13 @@
 <p align="center">
   <a href="#архитектура"><img src="assets/nav-arch.svg" alt="архитектура" width="144" height="45"></a>
   <a href="#серверная-безопасность"><img src="assets/nav-security.svg" alt="безопасность" width="152" height="45"></a>
-  <a href="#сборка-и-запуск"><img src="assets/nav-build.svg" alt="сборка" width="114" height="45"></a>
   <a href="#полевые-замеры"><img src="assets/nav-bench.svg" alt="замеры" width="118" height="45"></a>
+  <a href="#сборка-и-запуск"><img src="assets/nav-build.svg" alt="сборка" width="114" height="45"></a>
 </p>
 
----
-
-**l3ap/2** — боевой Go-носитель (`go/`) и нативное C++17-ядро, встроенные в [deytt./connect](https://github.com/crxwov/deytt.connect) (Android + Windows) и развёрнутые на нодах. снаружи выглядит как обычный `HTTP/3` (`ALPN: h3`, UDP) или `HTTP/2` (`ALPN: h2`, `uTLS` с нарезкой `ClientHello`), а всё неавторизованное или повторённое прозрачно уходит на живой HTTPS decoy-сайт.
-
-> **честно про угрозы**: наблюдатель на маршруте всё равно видит IP/ASN назначения, UDP/TCP, размеры пакетов и тайминги. задача `l3ap/2` — убрать очевидные сигнатуры, пережить активное зондирование, резаный UDP, залипания после ~16 КБ и блокировки прямых адресов.
+<p align="center">
+  <sub>боевой go-носитель (<code>go/</code>) и c++17-ядро. без сказок про «полный антидетект»: наблюдатель всё равно видит ip/asn, транспорт и тайминги — задача убрать тривиальные маркеры и пережить резаный udp, залипания ~16 кб и активное зондирование.</sub>
+</p>
 
 <h2 align="center">что внутри</h2>
 
@@ -37,38 +39,49 @@
   <img src="assets/card-embed.svg" alt="боевой стек: go, c++17, l3aplib, socks5" width="320" height="112">
 </p>
 
-## архитектура
+<h2 align="center">архитектура</h2>
 
-```mermaid
-flowchart LR
-    C["клиент (SOCKS5 TCP+UDP / l3aplib)"] -->|"Tier 0: direct-h3 (hop-порты)"| G["DecoyGate (HKDF + HMAC + replay)"]
-    C -.->|"Tier 1: direct-h2 (uTLS + frag)"| G
-    C -.->|"Tier 2: cascade-h2 (400ms race)"| G
-    C -.->|"Tier 3: whitelist-split (GET+POST)"| G
-    G -->|"валидный __Host-sid"| P["OutboundPolicy + туннель"]
-    G -->|"чужой запрос / повтор"| D["живой HTTPS origin"]
-    P -->|"разрешённый публичный IP"| T["цель (TCP / UDP / resume-ACK)"]
-```
+<p align="center">
+  <img src="assets/arch-diagram.svg" alt="архитектура l3ap/2" width="100%">
+</p>
 
-- **выбор полосы и EWMA**: `512 KiB` проба, гистерезис по EWMA, мгновенный короткий EOF больше не помечается как `Stalled16K`, таймер залипания не рвёт молчащий `ModeUDPRelay`.
-- **нарезка и маскировка**: `uTLS` Chrome 133 поверх нарезки `ClientHello` на валидные `0x16` рекорды (`24..48` Б), случайный `InitialPacketSize` (`1200..1350` Б), случайные `12..44 KiB` чанки в `split`.
-- **CDN-safe `split`**: `GET` стрим вниз + `6` параллельных `POST`-чанков вверх с reorder-буфером — работает через буферизующие прокси и CDN.
-- **учёт трафика**: живые счётчики `countingWriter` в SOCKS5 для открытых TCP и обеих сторон UDP + серверный `SubjectStats(credID)`.
+- **выбор полосы и EWMA**: `512 KiB` проба, гистерезис по EWMA, короткий EOF не помечается как `Stalled16K`, таймер залипания не рвёт молчащий `ModeUDPRelay`.
+- **нарезка и `split`**: `uTLS` поверх нарезки `ClientHello` (`24..48` Б), случайный `InitialPacketSize` (`1200..1350` Б), `GET` вниз + `6` параллельных `POST` вверх для CDN.
+- **живые счётчики**: `countingWriter` в SOCKS5 для открытых TCP и обеих сторон UDP + серверный `SubjectStats(credID)`.
 
-## серверная безопасность
+<h2 align="center">серверная безопасность</h2>
 
-- **фильтр исходящих адресов (`go/internal/server/outbound.go`)**: проверка конечных IP после DNS (включая IPv4-mapped IPv6), блокировка loopback, private, link-local, multicast, unspecified, своих интерфейсных адресов и спец-диапазонов IANA, плюс `blocked_outbound_cidrs`. TCP подключается к уже проверенному IP-литералу без повторного DNS. работает в TCP, resumable TCP, UDP и `split`.
-- **мульти-ключи и отзыв (`go/internal/auth/auth.go`)**: отдельный `id`, `account_id`, `psk_hex` на устройство при обратной совместимости с одиночным `psk_hex`. constant-time сравнение ключей, привязка `credID` к `SessionID`, отзыв одного устройства мгновенно отменяет его активные стримы и resumable-сессии.
-- **антиповторы и decoy**: `HKDF-SHA256` + `HMAC-SHA256` cookie `__Host-sid` (`strict` base64url), окно `±30 с`, кэш повторов до `262144` записей, скользящее окно `64` эпох.
+- **фильтр исходящих адресов (`outbound.go`)**: проверка конечных IP после DNS и `Unmap()` для IPv4-mapped IPv6; блокировка loopback, private, link-local, multicast, своих интерфейсных адресов и спец-диапазонов IANA. TCP подключается к уже проверенному IP-литералу без повторного DNS.
+- **мульти-ключи и отзыв (`auth.go`)**: отдельный `id`, `account_id`, `psk_hex` на устройство при обратной совместимости с одиночным `psk_hex`. constant-time проверка, привязка `credID` к `SessionID`, мгновенная отмена активных стримов и resumable-сессий при отзыве.
+- **антиповторы и decoy**: `HKDF-SHA256` + `HMAC-SHA256` cookie `__Host-sid`, окно `±30 с`, кэш повторов до `262144` записей, всё чужое прозрачно уходит на живой HTTPS origin.
 
-## сборка и запуск
+<h2 align="center">полевые замеры</h2>
+
+<p align="center">
+  <img src="assets/bench-chart.svg" alt="полевые замеры fl-vpn:18443" width="680" height="246">
+</p>
+
+<details>
+<summary>полная таблица замеров (down / up / multi, Мбит/с)</summary>
+
+<br>
+
+| сеть | режим | `h3` | `h2` | `split` |
+|---|---|---:|---:|---:|
+| **МТС LTE** (`v1.1`, `frag=true`) | hop-порты | `57.37 / 11.65 / 78.54` | `65.20 / 11.86 / 69.34` | `51.74 / 9.59 / 58.03` |
+| **МТС LTE** (`v1.2`, `frag=true`) | рандом `split` + EWMA | `11.76 / 7.00 / 17.07` | `59.14 / 4.85 / 58.29` | `60.97 / 9.33 / 56.03` |
+| **домашний ISP** (`frag=true`) | auto-lane `512 KiB` | `5.52 / 7.20 / 7.42` | `65.36 / 12.49 / 75.28` | — |
+
+</details>
+
+<h2 align="center">сборка и запуск</h2>
 
 ```sh
 cd go
 go test -race -count=1 ./...
 go build -trimpath -ldflags="-s -w" -o l3ap-server ./cmd/l3ap
 
-# генерация 32-байтного PSK и запуск сервера
+# генерация PSK и запуск сервера
 ./l3ap-server gen-psk
 ./l3ap-server server --config /etc/l3ap/config.json
 
@@ -117,28 +130,17 @@ L3AP_PSK=<hex> ./l3ap-server bench --server host:18443 --sni host --hop-ports 18
 
 </details>
 
-## полевые замеры
-
-Россия → Финляндия (`fl-vpn:18443`), живой HTTPS decoy (`200 OK`, валидный LE-сертификат, `Alt-Svc: h3=":18443"`), `probes: 8/8 ok`, зона `64k` пройдена, `loss: 0/30`:
-
-| сеть | режим | `h3` (down / up / multi) | `h2` (down / up / multi) | `split` (down / up / multi) |
-|---|---|---:|---:|---:|
-| **МТС LTE** (`v1.1`, `frag=true`) | hop-порты | `57.37 / 11.65 / 78.54` | `65.20 / 11.86 / 69.34` | `51.74 / 9.59 / 58.03` |
-| **МТС LTE** (`v1.2`, `frag=true`) | рандом `split` + EWMA | `11.76 / 7.00 / 17.07` | `59.14 / 4.85 / 58.29` | `60.97 / 9.33 / 56.03` |
-| **домашний ISP** (`frag=true`) | auto-lane `512 KiB` | `5.52 / 7.20 / 7.42` | `65.36 / 12.49 / 75.28` | — |
-
-значения в Мбит/с. на домашнем провайдере `auto-lane 512 KiB` сам поймал UDP-шейпер и ушёл на `h2`. на МТС LTE пайплайн поднял аплоад в `split` с `2.69` до `9.59 Мбит/с` (`3.6×`).
-
-## что дальше
-
-- оценка `apernet/quic-go` (Brutal / BBR CC) для стабильного `h3` при `5–15%` потерь на LTE
-- честный полевой A/B против `Hysteria 2`, `TrustTunnel` и `VLESS+REALITY` на независимых сетях и устройствах
-- расширение полевых замеров заметности сеанса и ограничение фонового трафика на мобильных сетях
+<h2 align="center">документация и лицензия</h2>
 
 <p align="center">
+  <a href="SPEC.md"><img src="assets/card-spec.svg" alt="спецификация" width="320" height="88"></a>
+  <a href="deploy/DEPLOY.md"><img src="assets/card-deploy.svg" alt="выкладка на сервер" width="320" height="88"></a>
+</p>
+<p align="center">
   <a href="LICENSE"><img src="assets/card-license.svg" alt="gnu gpl-3.0-or-later" width="320" height="88"></a>
+  <a href="https://github.com/crxwov/deytt.connect"><img src="assets/card-connect.svg" alt="deytt./connect" width="320" height="88"></a>
 </p>
 
 <p align="center">
-  <a href="SPEC.md">спецификация</a> · <a href="deploy/DEPLOY.md">выкладка</a> · <a href="lab/INDEX.md">исследования</a> · <a href="research/index.md">обзор протоколов</a> · <a href="LICENSE">GPL-3.0</a>
+  <sub><a href="lab/INDEX.md">исследования</a> · <a href="research/index.md">обзор протоколов</a> · <a href="LICENSE">GPL-3.0</a></sub>
 </p>
