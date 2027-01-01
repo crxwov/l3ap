@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/l3ap-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="l3ap.svg">
-    <img src="l3ap.svg" alt="l3ap" width="100%">
+    <img src="l3ap.svg" alt="l3ap/2 — anti-DPI транспорт на Go и C++17" width="100%">
   </picture>
 </p>
 
@@ -14,58 +14,58 @@
 </p>
 
 <p align="center">
-  <sub>многоуровневый транспорт с обложкой <code>HTTP/3</code> / <code>HTTP/2</code>, decoy-прокси, фильтром исходящих адресов и отзывом ключей</sub>
+  <sub>многоуровневый anti-dpi транспорт на <strong>go</strong> и <strong>c++17</strong>: <code>http/3</code> (<code>quic</code>), <code>http/2</code> (<code>utls</code> + fragment), cdn-safe <code>split</code>, <code>socks5</code> tcp+udp, decoy-прокси, фильтр исходящих ip и отзыв ключей. используется в <a href="https://github.com/crxwov/deytt.connect">deytt./connect</a> на android и windows.</sub>
 </p>
 
 <p align="center">
-  <a href="#архитектура"><img src="assets/nav-arch.svg" alt="архитектура" width="144" height="45"></a>
-  <a href="#серверная-безопасность"><img src="assets/nav-security.svg" alt="безопасность" width="152" height="45"></a>
-  <a href="#полевые-замеры"><img src="assets/nav-bench.svg" alt="замеры" width="118" height="45"></a>
-  <a href="#сборка-и-запуск"><img src="assets/nav-build.svg" alt="сборка" width="114" height="45"></a>
+  <a href="#архитектура"><img src="assets/nav-arch.svg" alt="архитектура l3ap/2" width="144" height="45"></a>
+  <a href="#серверная-безопасность"><img src="assets/nav-security.svg" alt="серверная безопасность l3ap/2" width="152" height="45"></a>
+  <a href="#полевые-замеры"><img src="assets/nav-bench.svg" alt="полевые замеры l3ap/2" width="118" height="45"></a>
+  <a href="#сборка-и-запуск"><img src="assets/nav-build.svg" alt="сборка и запуск l3ap/2" width="114" height="45"></a>
 </p>
 
 <p align="center">
-  <img src="assets/card-threat.svg" alt="без сказок про полный антидетект" width="648" height="82">
+  <img src="assets/card-threat.svg" alt="без сказок про полный антидетект: наблюдатель видит ip/asn, транспорт и тайминги; задача l3ap/2 убрать тривиальные маркеры и пережить резаный udp, залипания 16 кб, потерю пакетов и активное зондирование" width="648" height="82">
 </p>
 
 <h2 align="center">что внутри</h2>
 
 <p align="center">
-  <img src="assets/card-ladder.svg" alt="4-уровневая лестница: direct-h3, direct-h2, cascade-h2, split" width="320" height="112">
-  <img src="assets/card-security.svg" alt="серверная защита: outbound ip, multi-key, revoke, decoy" width="320" height="112">
+  <img src="assets/card-ladder.svg" alt="4-уровневая лестница маршрутов с happy-eyeballs 400 мс: direct-h3, direct-h2, cascade-h2, whitelist-split" width="320" height="112">
+  <img src="assets/card-security.svg" alt="серверная защита: outbound ip фильтр после dns, мульти-ключи multi-key, отзыв устройств revoke, живой https decoy-прокси" width="320" height="112">
 </p>
 <p align="center">
-  <img src="assets/card-resume.svg" alt="докачка и udp: ack v1, 256 KiB, udp relay, hop ports" width="320" height="112">
-  <img src="assets/card-embed.svg" alt="боевой стек: go, c++17, l3aplib, socks5" width="320" height="112">
+  <img src="assets/card-resume.svg" alt="докачка tcp и udp relay: согласованный ack v1 с окном 256 KiB и backpressure, port hopping без iptables" width="320" height="112">
+  <img src="assets/card-embed.svg" alt="боевой стек: go-носитель, c++17-ядро, библиотека l3aplib для android и windows, socks5 tcp и udp" width="320" height="112">
 </p>
 
 <h2 align="center">архитектура</h2>
 
 <p align="center">
-  <img src="assets/arch-diagram.svg" alt="архитектура l3ap/2" width="100%">
+  <img src="assets/arch-diagram.svg" alt="схема архитектуры l3ap/2: клиент socks5 и l3aplib через лестницу direct-h3, direct-h2, cascade-h2 и split попадает в DecoyGate (hkdf, hmac, replay), валидные запросы идут через OutboundPolicy в tcp, udp и ack v1, чужие и повторы уходят на живой https origin" width="100%">
 </p>
 
 <p align="center">
-  <img src="assets/card-arch-ewma.svg" alt="полосы и ewma" width="212" height="118">
-  <img src="assets/card-arch-frag.svg" alt="нарезка и split" width="212" height="118">
-  <img src="assets/card-arch-socks.svg" alt="живые счётчики" width="212" height="118">
+  <img src="assets/card-arch-ewma.svg" alt="выбор полосы и ewma: проба 512 KiB с гистерезисом, короткий eof не считается stalled16k, udp relay без 16k stall-таймера" width="212" height="118">
+  <img src="assets/card-arch-frag.svg" alt="нарезка и cdn-safe split: utls chrome с фрагментацией clienthello 24..48 б, get + 6 параллельных post для cdn, случайный initial packet 1200..1350 б" width="212" height="118">
+  <img src="assets/card-arch-socks.svg" alt="живые счётчики трафика: countingWriter в socks5 для открытых tcp и обеих сторон udp, серверный SubjectStats по credID" width="212" height="118">
 </p>
 
 <h2 align="center">серверная безопасность</h2>
 
 <p align="center">
-  <img src="assets/card-sec-outbound.svg" alt="фильтр исходящих ip" width="320" height="114">
-  <img src="assets/card-sec-auth.svg" alt="мульти-ключи и отзыв" width="320" height="114">
+  <img src="assets/card-sec-outbound.svg" alt="фильтр исходящих адресов outbound.go: dns-разрешение с проверкой ip и unmap ipv4-mapped ipv6, блокировка loopback, private, link-local, multicast, iana спец-диапазонов и своих интерфейсных ip в tcp, udp, resumable tcp и split" width="320" height="114">
+  <img src="assets/card-sec-auth.svg" alt="мульти-ключи и отзыв устройств auth.go: отдельный psk на каждое устройство, constant-time проверка, привязка credID к сессии и мгновенная отмена активных стримов при revoke" width="320" height="114">
 </p>
 <p align="center">
-  <img src="assets/card-sec-decoy.svg" alt="decoy и антиповторы" width="320" height="114">
-  <img src="assets/card-sec-resume.svg" alt="безопасная докачка" width="320" height="114">
+  <img src="assets/card-sec-decoy.svg" alt="decoy-прокси и защита от повторов: hkdf-sha256 и hmac-sha256 cookie __Host-sid, окно 30 секунд, кэш антиповторов 262144 записей, перенаправление неавторизованных запросов на живой https origin" width="320" height="114">
+  <img src="assets/card-sec-resume.svg" alt="безопасная tcp-докачка: набор соединения привязан к r.Context(), окно ack v1 256 KiB с backpressure, возврат io.ErrUnexpectedEOF при недоборе известной длины" width="320" height="114">
 </p>
 
 <h2 align="center">полевые замеры</h2>
 
 <p align="center">
-  <img src="assets/bench-chart.svg" alt="полевые замеры fl-vpn:18443" width="680" height="246">
+  <img src="assets/bench-chart.svg" alt="полевые замеры скорости fl-vpn:18443: мтс lte v1.1 h3 57.4 h2 65.2 split 51.7 мбит/с, мтс lte v1.2 h3 11.8 h2 59.1 split 61.0 мбит/с, домашний isp h3 5.5 h2 65.4 мбит/с" width="680" height="246">
 </p>
 
 <details>
@@ -140,12 +140,12 @@ L3AP_PSK=<hex> ./l3ap-server bench --server host:18443 --sni host --hop-ports 18
 <h2 align="center">документация и лицензия</h2>
 
 <p align="center">
-  <a href="SPEC.md"><img src="assets/card-spec.svg" alt="спецификация" width="320" height="88"></a>
-  <a href="deploy/DEPLOY.md"><img src="assets/card-deploy.svg" alt="выкладка на сервер" width="320" height="88"></a>
+  <a href="SPEC.md"><img src="assets/card-spec.svg" alt="спецификация l3ap/2: архитектура, кадры и политика исходящих адресов" width="320" height="88"></a>
+  <a href="deploy/DEPLOY.md"><img src="assets/card-deploy.svg" alt="выкладка l3ap-server: systemd, config.json и безопасный откат" width="320" height="88"></a>
 </p>
 <p align="center">
-  <a href="LICENSE"><img src="assets/card-license.svg" alt="gnu gpl-3.0-or-later" width="320" height="88"></a>
-  <a href="https://github.com/crxwov/deytt.connect"><img src="assets/card-connect.svg" alt="deytt./connect" width="320" height="88"></a>
+  <a href="LICENSE"><img src="assets/card-license.svg" alt="лицензия GNU GPL-3.0-or-later" width="320" height="88"></a>
+  <a href="https://github.com/crxwov/deytt.connect"><img src="assets/card-connect.svg" alt="deytt./connect — android и windows клиент с поддержкой l3ap/2" width="320" height="88"></a>
 </p>
 
 <p align="center">
