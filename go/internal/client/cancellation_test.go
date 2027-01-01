@@ -17,9 +17,9 @@ func TestLadderCanceledLoserDoesNotFailLane(t *testing.T) {
 		mode       string
 		waitStatus bool
 	}{
-		{name: "h3 before headers", loser: LaneH3, mode: "h3"},
-		{name: "h2 before headers", loser: LaneH2, mode: "h3"},
-		{name: "h3 status body", loser: LaneH3, mode: "h3", waitStatus: true},
+		{name: "h3 before headers", loser: LaneH3, mode: "auto"},
+		{name: "h2 before headers", loser: LaneH2, mode: "auto"},
+		{name: "h3 status body", loser: LaneH3, mode: "auto", waitStatus: true},
 		{name: "resumable h3 status body", loser: LaneH3, mode: "auto", waitStatus: true},
 	}
 	for _, tc := range cases {

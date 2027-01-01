@@ -180,8 +180,21 @@ type replayEntry struct {
 	expiresSec uint64
 }
 
+type Credential struct {
+	ID        string
+	AccountID string
+	PSK       []byte
+}
+
+type credEntry struct {
+	id        string
+	accountID string
+	keys      *KeyRing
+}
+
 type sessionEntry struct {
 	id          [SessionIDLen]byte
+	credID      string
 	lastSeenSec uint32
 	laneEpoch   [4]uint32
 	laneMask    [4]uint64
@@ -191,7 +204,7 @@ type sessionEntry struct {
 
 type Gate struct {
 	mu           sync.Mutex
-	keys         *KeyRing
+	creds        []credEntry
 	tunnelPath   string
 	allowAnyLane bool
 	replay       [ReplayCap]replayEntry
@@ -204,20 +217,94 @@ type Gate struct {
 }
 
 func NewGate(psk []byte, tunnelPath string, allowAnyLane bool) (*Gate, error) {
-	kr, err := NewKeyRing(psk)
-	if err != nil {
-		return nil, err
+	return NewMultiKeyGate([]Credential{{ID: "default", AccountID: "default", PSK: psk}}, tunnelPath, allowAnyLane)
+}
+
+func NewMultiKeyGate(creds []Credential, tunnelPath string, allowAnyLane bool) (*Gate, error) {
+	if len(creds) == 0 {
+		return nil, errors.New("at least one credential is required")
+	}
+	entries := make([]credEntry, 0, len(creds))
+	seen := make(map[string]struct{}, len(creds))
+	for _, c := range creds {
+		if c.ID == "" {
+			return nil, errors.New("credential id must not be empty")
+		}
+		if _, dup := seen[c.ID]; dup {
+			return nil, errors.New("duplicate credential id")
+		}
+		kr, err := NewKeyRing(c.PSK)
+		if err != nil {
+			return nil, err
+		}
+		accountID := c.AccountID
+		if accountID == "" {
+			accountID = c.ID
+		}
+		seen[c.ID] = struct{}{}
+		entries = append(entries, credEntry{id: c.ID, accountID: accountID, keys: kr})
 	}
 	if tunnelPath == "" || tunnelPath[0] != '/' {
 		tunnelPath = "/api/v1/sync"
 	}
 	return &Gate{
-		keys:         kr,
+		creds:        entries,
 		tunnelPath:   tunnelPath,
 		allowAnyLane: allowAnyLane,
 		replayIndex:  make(map[replayKey]struct{}),
 		sessions:     make(map[[SessionIDLen]byte]*sessionEntry),
 	}, nil
+}
+
+func (g *Gate) AddCredential(c Credential) error {
+	if c.ID == "" {
+		return errors.New("credential id must not be empty")
+	}
+	kr, err := NewKeyRing(c.PSK)
+	if err != nil {
+		return err
+	}
+	accountID := c.AccountID
+	if accountID == "" {
+		accountID = c.ID
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, existing := range g.creds {
+		if existing.id == c.ID {
+			return errors.New("duplicate credential id")
+		}
+	}
+	next := make([]credEntry, len(g.creds)+1)
+	copy(next, g.creds)
+	next[len(g.creds)] = credEntry{id: c.ID, accountID: accountID, keys: kr}
+	g.creds = next
+	return nil
+}
+
+func (g *Gate) RevokeCredential(id string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	idx := -1
+	for i, c := range g.creds {
+		if c.id == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false
+	}
+	next := make([]credEntry, 0, len(g.creds)-1)
+	next = append(next, g.creds[:idx]...)
+	next = append(next, g.creds[idx+1:]...)
+	g.creds = next
+	for sid, sess := range g.sessions {
+		if sess.credID == id {
+			delete(g.sessions, sid)
+		}
+	}
+	return true
 }
 
 func (g *Gate) TunnelPath() string { return g.tunnelPath }
@@ -229,11 +316,38 @@ func (g *Gate) Rejected() uint64 {
 }
 
 func (g *Gate) Inspect(method, path, cookieHeader string, nowSec uint32) (BindToken, bool) {
+	tok, _, _, ok := g.InspectWithSubject(method, path, cookieHeader, nowSec)
+	return tok, ok
+}
+
+func (g *Gate) InspectWithSubject(method, path, cookieHeader string, nowSec uint32) (BindToken, string, string, bool) {
 	if nowSec == 0 {
 		nowSec = uint32(time.Now().Unix())
 	}
 	val, hasCookie := extractCookieSID(cookieHeader)
-	tok, tag, tokOK := g.keys.OpenCookieValue(val)
+
+	g.mu.Lock()
+	creds := g.creds
+	g.mu.Unlock()
+
+	var (
+		tok              BindToken
+		tag              [TokenTagLen]byte
+		tokOK            bool
+		matchedCredID    string
+		matchedAccountID string
+	)
+	// Evaluate all active key rings to avoid leaking the matching key index via timing.
+	for _, c := range creds {
+		t, tg, ok := c.keys.OpenCookieValue(val)
+		if ok && !tokOK {
+			tok = t
+			tag = tg
+			tokOK = true
+			matchedCredID = c.id
+			matchedAccountID = c.accountID
+		}
+	}
 
 	methodOK := strings.EqualFold(method, "POST") || strings.EqualFold(method, "CONNECT") || strings.EqualFold(method, "GET")
 	pathOK := path == g.tunnelPath
@@ -241,15 +355,28 @@ func (g *Gate) Inspect(method, path, cookieHeader string, nowSec uint32) (BindTo
 		g.mu.Lock()
 		g.rejected++
 		g.mu.Unlock()
-		return BindToken{}, false
+		return BindToken{}, "", "", false
 	}
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
+	// Recheck credential presence in case RevokeCredential raced with cookie verification.
+	stillActive := false
+	for _, c := range g.creds {
+		if c.id == matchedCredID {
+			stillActive = true
+			break
+		}
+	}
+	if !stillActive {
+		g.rejected++
+		return BindToken{}, "", "", false
+	}
+
 	if !g.checkAndRecordReplay(tok.Nonce, tag, nowSec) {
 		g.rejected++
-		return BindToken{}, false
+		return BindToken{}, "", "", false
 	}
 
 	// Prune expired sessions lazily.
@@ -263,7 +390,7 @@ func (g *Gate) Inspect(method, path, cookieHeader string, nowSec uint32) (BindTo
 	if !exists {
 		if !g.allowAnyLane && tok.Lane != 0 {
 			g.rejected++
-			return BindToken{}, false
+			return BindToken{}, "", "", false
 		}
 		if len(g.sessions) >= SessionCap {
 			// Expiration has one-second resolution, so scan at most once per second.
@@ -277,11 +404,12 @@ func (g *Gate) Inspect(method, path, cookieHeader string, nowSec uint32) (BindTo
 			}
 			if len(g.sessions) >= SessionCap {
 				g.rejected++
-				return BindToken{}, false
+				return BindToken{}, "", "", false
 			}
 		}
 		sess = &sessionEntry{
 			id:          tok.SessionID,
+			credID:      matchedCredID,
 			lastSeenSec: nowSec,
 			used:        true,
 		}
@@ -289,15 +417,19 @@ func (g *Gate) Inspect(method, path, cookieHeader string, nowSec uint32) (BindTo
 		sess.laneMask[tok.Lane] = 1
 		sess.laneSeen[tok.Lane] = true
 		g.sessions[tok.SessionID] = sess
-		return tok, true
+		return tok, matchedCredID, matchedAccountID, true
 	}
 
+	if sess.credID != matchedCredID {
+		g.rejected++
+		return BindToken{}, "", "", false
+	}
 	if !checkAndMarkEpoch(&sess.laneSeen[tok.Lane], &sess.laneEpoch[tok.Lane], &sess.laneMask[tok.Lane], tok.Epoch) {
 		g.rejected++
-		return BindToken{}, false
+		return BindToken{}, "", "", false
 	}
 	sess.lastSeenSec = nowSec
-	return tok, true
+	return tok, matchedCredID, matchedAccountID, true
 }
 
 // checkAndMarkEpoch implements a 64-epoch sliding window so concurrent streams

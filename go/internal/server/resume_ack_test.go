@@ -33,9 +33,13 @@ func newResumeAckTestServer(t *testing.T) (*Server, *auth.KeyRing, [auth.Session
 	if err != nil {
 		t.Fatal(err)
 	}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var sessionID [auth.SessionIDLen]byte
 	sessionID[0] = 0xa5
-	return &Server{cfg: Config{TunnelPath: resumeAckTestPath}, gate: gate}, keys, sessionID
+	return &Server{cfg: Config{TunnelPath: resumeAckTestPath}, gate: gate, outbound: ob}, keys, sessionID
 }
 
 func resumeAckTestCookie(t *testing.T, keys *auth.KeyRing, sessionID [auth.SessionIDLen]byte, epoch uint32) string {

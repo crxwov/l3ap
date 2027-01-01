@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -41,6 +40,7 @@ var (
 type resumeBuffer struct {
 	mu        sync.Mutex
 	cond      *sync.Cond
+	credID    string
 	buf       [resumeRingSize]byte
 	baseOff   int64
 	endOff    int64
@@ -319,7 +319,7 @@ func (rb *resumeBuffer) abortNow() {
 }
 
 // streamFromAttached copies bytes starting at offset until EOF (done) or cancellation.
-func (rb *resumeBuffer) streamFromAttached(ctx context.Context, offset int64, w http.ResponseWriter, fl http.Flusher) {
+func (rb *resumeBuffer) streamFromAttached(ctx context.Context, offset int64, w http.ResponseWriter, fl http.Flusher) int64 {
 	defer rb.detachReader()
 	stopWake := context.AfterFunc(ctx, func() {
 		rb.mu.Lock()
@@ -328,6 +328,7 @@ func (rb *resumeBuffer) streamFromAttached(ctx context.Context, offset int64, w 
 	})
 	defer stopWake()
 
+	var written int64
 	cur := offset
 	tmp := make([]byte, 32*1024)
 	for {
@@ -337,18 +338,18 @@ func (rb *resumeBuffer) streamFromAttached(ctx context.Context, offset int64, w 
 		}
 		if rb.aborted || ctx.Err() != nil {
 			rb.mu.Unlock()
-			return
+			return written
 		}
 		if cur < rb.baseOff {
 			// ACK state is shared by the session. Supported clients use one
 			// logical reader and close its old response before reading a resumed
 			// attachment; an independent lagging attachment can be overrun here.
 			rb.mu.Unlock()
-			return
+			return written
 		}
 		if cur >= rb.endOff && rb.done {
 			rb.mu.Unlock()
-			return
+			return written
 		}
 		avail := int(rb.endOff - cur)
 		if avail > len(tmp) {
@@ -360,8 +361,12 @@ func (rb *resumeBuffer) streamFromAttached(ctx context.Context, offset int64, w 
 		cur += int64(avail)
 		rb.mu.Unlock()
 
-		if _, err := w.Write(tmp[:avail]); err != nil {
-			return
+		n, err := w.Write(tmp[:avail])
+		if n > 0 {
+			written += int64(n)
+		}
+		if err != nil {
+			return written
 		}
 		if fl != nil {
 			fl.Flush()
@@ -422,6 +427,8 @@ func (s *Server) handleDownloadResumable(w http.ResponseWriter, r *http.Request)
 		http.Error(w, err.Error(), http.StatusTooManyRequests)
 		return
 	}
+	credID := credIDFromContext(r.Context())
+	rb.credID = credID
 	if err := rb.attachAt(0); err != nil {
 		http.Error(w, err.Error(), http.StatusRequestedRangeNotSatisfiable)
 		return
@@ -449,7 +456,8 @@ func (s *Server) handleDownloadResumable(w http.ResponseWriter, r *http.Request)
 	if fl != nil {
 		fl.Flush()
 	}
-	rb.streamFromAttached(r.Context(), 0, w, fl)
+	billedOut := rb.streamFromAttached(r.Context(), 0, w, fl)
+	s.addUsage(credID, 0, billedOut, 0, billedOut)
 }
 
 func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
@@ -470,6 +478,11 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown stream", http.StatusNotFound)
 		return
 	}
+	credID := credIDFromContext(r.Context())
+	if rb.credID != "" && credID != rb.credID {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	if err := rb.attachAt(offset); err != nil {
 		status := http.StatusRequestedRangeNotSatisfiable
 		if errors.Is(err, errResumeAborted) {
@@ -487,7 +500,8 @@ func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
 	if fl != nil {
 		fl.Flush()
 	}
-	rb.streamFromAttached(r.Context(), offset, w, fl)
+	billedOut := rb.streamFromAttached(r.Context(), offset, w, fl)
+	s.addUsage(credID, 0, 0, 0, billedOut)
 }
 
 func (s *Server) handleResumeAck(w http.ResponseWriter, r *http.Request) {
@@ -505,6 +519,10 @@ func (s *Server) handleResumeAck(w http.ResponseWriter, r *http.Request) {
 	rb, ok := s.lookupResume(id)
 	if !ok {
 		http.Error(w, "unknown stream", http.StatusNotFound)
+		return
+	}
+	if credID := credIDFromContext(r.Context()); rb.credID != "" && credID != rb.credID {
+		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	active, err := rb.acknowledge(int64(rawOffset))
@@ -544,7 +562,7 @@ func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
-	conn, err := net.DialTimeout("tcp", target, 10*time.Second)
+	conn, err := s.outboundPolicy().dialTCP(r.Context(), target)
 	if err != nil {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte{0x02})
@@ -553,7 +571,7 @@ func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
-	if tc, ok := conn.(*net.TCPConn); ok {
+	if tc, ok := conn.(interface{ SetNoDelay(bool) error }); ok {
 		_ = tc.SetNoDelay(true)
 	}
 
@@ -568,6 +586,8 @@ func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
+	credID := credIDFromContext(r.Context())
+	rb.credID = credID
 	ackOptIn := r.Header.Get(ResumeAckHeader) == ResumeAckVersion && rb.beginAckCandidate()
 	rb.setAbort(func() {
 		_ = r.Body.Close()
@@ -594,8 +614,11 @@ func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request)
 	}
 
 	go func() {
-		_, _ = io.Copy(conn, r.Body)
-		if tc, ok := conn.(*net.TCPConn); ok {
+		upN, _ := io.Copy(conn, r.Body)
+		if upN > 0 {
+			s.addUsage(credID, upN, 0, upN, 0)
+		}
+		if tc, ok := conn.(interface{ CloseWrite() error }); ok {
 			_ = tc.CloseWrite()
 		}
 	}()
@@ -610,6 +633,7 @@ func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request)
 		for {
 			n, rerr := conn.Read(buf)
 			if n > 0 {
+				s.addUsage(credID, 0, int64(n), 0, 0)
 				if !rb.appendBytes(buf[:n]) {
 					return
 				}
@@ -619,5 +643,6 @@ func (s *Server) handleTCPProxyResumable(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}()
-	rb.streamFromAttached(r.Context(), 0, w, fl)
+	billedOut := rb.streamFromAttached(r.Context(), 0, w, fl)
+	s.addUsage(credID, 0, 0, 0, billedOut)
 }

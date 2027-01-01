@@ -51,6 +51,7 @@ func (s *Server) handleUDPRelay(w http.ResponseWriter, r *http.Request) {
 		fl.Flush()
 	}
 
+	credID := credIDFromContext(r.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -74,12 +75,14 @@ func (s *Server) handleUDPRelay(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			raddr, err := net.ResolveUDPAddr("udp", target)
+			raddr, err := s.outboundPolicy().resolveUDP(r.Context(), target)
 			if err != nil {
 				continue
 			}
 			_ = udpConn.SetWriteDeadline(time.Now().Add(200 * time.Millisecond))
-			_, _ = udpConn.WriteToUDP(buf[:plen], raddr)
+			if wn, err := udpConn.WriteToUDP(buf[:plen], raddr); err == nil && wn > 0 {
+				s.addUsage(credID, int64(wn), 0, int64(wn), 0)
+			}
 		}
 	}()
 
@@ -93,6 +96,7 @@ func (s *Server) handleUDPRelay(w http.ResponseWriter, r *http.Request) {
 		if _, err := w.Write(frame); err != nil {
 			break
 		}
+		s.addUsage(credID, 0, int64(n), 0, int64(len(frame)))
 		if fl != nil {
 			fl.Flush()
 		}

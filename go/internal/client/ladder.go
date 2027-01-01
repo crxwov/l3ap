@@ -34,9 +34,26 @@ type ladderAttempt struct {
 // buildLadder returns the ordered 4-tier "Machinist" failover ladder:
 // Direct H3 -> Direct H2 -> Cascade H2 -> Whitelist Split-HTTP.
 func (c *Client) buildLadder() []ladderTier {
-	tiers := []ladderTier{
-		{id: TierDirectH3, name: "direct-h3", cli: c, lane: LaneH3},
-		{id: TierDirectH2, name: "direct-h2", cli: c, lane: LaneH2},
+	var tiers []ladderTier
+	switch c.cfg.LaneMode {
+	case "h2":
+		tiers = append(tiers, ladderTier{id: TierDirectH2, name: "direct-h2", cli: c, lane: LaneH2})
+	case "h3":
+		tiers = append(tiers, ladderTier{id: TierDirectH3, name: "direct-h3", cli: c, lane: LaneH3})
+	case "split":
+		// Split-only mode excludes direct H3/H2 tiers.
+	default:
+		if c.PickLane() == LaneH2 {
+			tiers = append(tiers,
+				ladderTier{id: TierDirectH2, name: "direct-h2", cli: c, lane: LaneH2},
+				ladderTier{id: TierDirectH3, name: "direct-h3", cli: c, lane: LaneH3},
+			)
+		} else {
+			tiers = append(tiers,
+				ladderTier{id: TierDirectH3, name: "direct-h3", cli: c, lane: LaneH3},
+				ladderTier{id: TierDirectH2, name: "direct-h2", cli: c, lane: LaneH2},
+			)
+		}
 	}
 	if c.cascadeCli != nil {
 		tiers = append(tiers, ladderTier{id: TierCascadeH2, name: "cascade-h2", cli: c.cascadeCli, lane: LaneH2})
@@ -45,6 +62,15 @@ func (c *Client) buildLadder() []ladderTier {
 		tiers = append(tiers, ladderTier{id: TierWhitelistSplit, name: "whitelist-split", cli: c.whitelistCli, lane: LaneSplit})
 	}
 	return tiers
+}
+
+func (c *Client) tierBackedOff(tier ladderTier) bool {
+	if tier.cli == nil || int(tier.lane) >= len(tier.cli.lanes) {
+		return false
+	}
+	tier.cli.mu.Lock()
+	defer tier.cli.mu.Unlock()
+	return time.Now().Before(tier.cli.lanes[tier.lane].backoffUntil)
 }
 
 func (c *Client) ActiveTier() int {
@@ -69,10 +95,21 @@ func (c *Client) dialTCPWithLadder(ctx context.Context, target string, tiers []l
 
 	start := 0
 	activeTier := int(c.activeTier.Load())
+	activeIdx := -1
 	for i, tier := range tiers {
 		if tier.id == activeTier {
-			start = i
+			activeIdx = i
 			break
+		}
+	}
+	if activeIdx >= 0 && !c.tierBackedOff(tiers[activeIdx]) {
+		start = activeIdx
+	} else {
+		for i, tier := range tiers {
+			if !c.tierBackedOff(tier) {
+				start = i
+				break
+			}
 		}
 	}
 	ordered := make([]ladderTier, 0, len(tiers))

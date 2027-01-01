@@ -91,7 +91,8 @@ func testBenchH3HopPortAfterBasePortProbes(t *testing.T, protected bool) {
 	pskHex := hex.EncodeToString(psk)
 	const tunnelPath = "/api/v1/sync"
 	srv, err := server.New(server.Config{
-		ListenHost:   "127.0.0.1",
+		ListenHost:           "127.0.0.1",
+		AllowedOutboundCIDRs: []string{"127.0.0.1/32", "::1/128"},
 		ListenPort:   basePort,
 		HopPorts:     []int{hopPort},
 		TunnelPath:   tunnelPath,
@@ -230,7 +231,8 @@ func TestEndToEndH3H2AndSOCKS5(t *testing.T) {
 	pskHex := hex.EncodeToString(psk)
 
 	srv, err := server.New(server.Config{
-		ListenHost:   "127.0.0.1",
+		ListenHost:           "127.0.0.1",
+		AllowedOutboundCIDRs: []string{"127.0.0.1/32", "::1/128"},
 		ListenPort:   0,
 		TunnelPath:   "/api/v1/sync",
 		PSKHex:       pskHex,
@@ -423,7 +425,8 @@ func TestMidStreamResumeFrom16KFreeze(t *testing.T) {
 	pskHex := hex.EncodeToString(psk)
 
 	srv, err := server.New(server.Config{
-		ListenHost:   "127.0.0.1",
+		ListenHost:           "127.0.0.1",
+		AllowedOutboundCIDRs: []string{"127.0.0.1/32", "::1/128"},
 		ListenPort:   0,
 		TunnelPath:   "/api/v1/sync",
 		PSKHex:       pskHex,
@@ -484,7 +487,8 @@ func TestSOCKS5UDPRelay(t *testing.T) {
 	pskHex := hex.EncodeToString(psk)
 
 	srv, err := server.New(server.Config{
-		ListenHost:   "127.0.0.1",
+		ListenHost:           "127.0.0.1",
+		AllowedOutboundCIDRs: []string{"127.0.0.1/32", "::1/128"},
 		ListenPort:   0,
 		TunnelPath:   "/api/v1/sync",
 		PSKHex:       pskHex,
@@ -585,7 +589,8 @@ func TestTCPProxyMidStreamResume(t *testing.T) {
 	pskHex := hex.EncodeToString(psk)
 
 	srv, err := server.New(server.Config{
-		ListenHost:   "127.0.0.1",
+		ListenHost:           "127.0.0.1",
+		AllowedOutboundCIDRs: []string{"127.0.0.1/32", "::1/128"},
 		ListenPort:   0,
 		TunnelPath:   "/api/v1/sync",
 		PSKHex:       pskHex,
@@ -689,7 +694,8 @@ func TestMachinist4TierLadderFailover(t *testing.T) {
 	}()
 
 	srv, err := server.New(server.Config{
-		ListenHost:   "127.0.0.1",
+		ListenHost:           "127.0.0.1",
+		AllowedOutboundCIDRs: []string{"127.0.0.1/32", "::1/128"},
 		ListenPort:   0,
 		TunnelPath:   "/api/v1/sync",
 		PSKHex:       pskHex,

@@ -24,7 +24,8 @@ func TestResumableTCPAckPreservesSlowReaderAcrossH3ToH2Resume(t *testing.T) {
 	pskHex := hex.EncodeToString(psk)
 
 	srv, err := server.New(server.Config{
-		ListenHost:   "127.0.0.1",
+		ListenHost:           "127.0.0.1",
+		AllowedOutboundCIDRs: []string{"127.0.0.1/32", "::1/128"},
 		ListenPort:   0,
 		TunnelPath:   "/api/v1/sync",
 		PSKHex:       pskHex,

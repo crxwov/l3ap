@@ -180,7 +180,7 @@ func TestGateBoundsSessionsWithoutEvictingActiveSessions(t *testing.T) {
 	}
 
 	for i := uint32(0); i < capacity-1; i++ {
-		entry := &sessionEntry{lastSeenSec: now}
+		entry := &sessionEntry{credID: "default", lastSeenSec: now}
 		entry.laneSeen[0] = true
 		entry.laneEpoch[0] = 1
 		entry.laneMask[0] = 1
@@ -231,7 +231,7 @@ func TestReplayCacheKeepsLiveEntriesAtCapacity(t *testing.T) {
 		t.Error("capacity pressure must not evict a live entry")
 	}
 	var sessionID [SessionIDLen]byte
-	cookie, err := gate.keys.IssueCookieHeader(sessionID, 0, 1, now)
+	cookie, err := gate.creds[0].keys.IssueCookieHeader(sessionID, 0, 1, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestReplayCacheKeepsLiveEntriesAtCapacity(t *testing.T) {
 	if !gate.checkAndRecordReplay(nonce(ReplayCap), tag, now+2*AuthSkewSec+1) {
 		t.Error("expired replay slots should be reusable")
 	}
-	cookie, err = gate.keys.IssueCookieHeader(sessionID, 0, 1, now+2*AuthSkewSec+1)
+	cookie, err = gate.creds[0].keys.IssueCookieHeader(sessionID, 0, 1, now+2*AuthSkewSec+1)
 	if err != nil {
 		t.Fatal(err)
 	}

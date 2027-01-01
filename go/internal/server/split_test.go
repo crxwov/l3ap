@@ -101,7 +101,11 @@ func TestSplitSessionConcurrentChunksRemainOrdered(t *testing.T) {
 }
 
 func TestSplitPendingReordersValidChunks(t *testing.T) {
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	id := "reorder-stream"
 	if err := s.pushSplitChunk(id, 2, []byte("c"), false); err != nil {
 		t.Fatalf("queue seq 2: %v", err)
@@ -130,7 +134,11 @@ func TestSplitPendingReordersValidChunks(t *testing.T) {
 }
 
 func TestSplitClientSequenceWindowFitsOneSyncBufferBatch(t *testing.T) {
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	const chunkSize = 44 * 1024
 	for seq := uint32(1); seq < 16; seq++ {
 		chunk := bytes.Repeat([]byte{byte('a' + seq)}, chunkSize)
@@ -165,7 +173,11 @@ func TestSplitClientSequenceWindowFitsOneSyncBufferBatch(t *testing.T) {
 }
 
 func TestSplitIdleSweepKeepsAttachedGET(t *testing.T) {
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	ss, err := s.attachSplit("attached-stream")
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +212,11 @@ func TestSplitIdleSweepKeepsAttachedGET(t *testing.T) {
 }
 
 func TestSplitIdleSweepReleasesPendingBudget(t *testing.T) {
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	id := "expired-pending"
 	if err := s.pushSplitChunk(id, 1, []byte("x"), false); err != nil {
 		t.Fatal(err)
@@ -225,7 +241,11 @@ func TestSplitIdleSweepReleasesPendingBudget(t *testing.T) {
 }
 
 func TestAttachSplitIsAtomicWithFinalDetach(t *testing.T) {
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	id := "concurrent-attach"
 	initial, err := s.attachSplit(id)
 	if err != nil {
@@ -293,7 +313,11 @@ func TestAttachSplitIsAtomicWithFinalDetach(t *testing.T) {
 }
 
 func TestSplitPendingOverflowReturns429WithoutDropping(t *testing.T) {
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	id := "overflow-stream"
 	for seq := uint32(1); seq <= maxSplitPendingChunks; seq++ {
 		if err := s.pushSplitChunk(id, seq, []byte("x"), false); err != nil {
@@ -327,7 +351,11 @@ func TestSplitPendingOverflowReturns429WithoutDropping(t *testing.T) {
 }
 
 func TestSplitPendingByteLimitReturns429(t *testing.T) {
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	id := "byte-limit-stream"
 	chunk := bytes.Repeat([]byte{0x5a}, maxSplitChunkBytes)
 	for seq := uint32(1); seq <= maxSplitPendingBytes/maxSplitChunkBytes; seq++ {
@@ -348,7 +376,11 @@ func TestSplitPendingByteLimitReturns429(t *testing.T) {
 }
 
 func TestSplitGlobalPendingBudgetReturns429(t *testing.T) {
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	chunk := bytes.Repeat([]byte{0x5a}, maxSplitChunkBytes)
 	for stream := 0; stream < maxSplitPendingTotalBytes/maxSplitPendingBytes; stream++ {
 		id := fmt.Sprintf("global-limit-%d", stream)
@@ -374,7 +406,11 @@ func TestSplitGlobalPendingBudgetReturns429(t *testing.T) {
 }
 
 func TestSplitGlobalPendingChunkLimitReturns429(t *testing.T) {
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	for stream := 0; stream < maxSplitPendingTotalChunks/maxSplitPendingChunks; stream++ {
 		id := fmt.Sprintf("global-count-%d", stream)
 		for seq := uint32(1); seq <= maxSplitPendingChunks; seq++ {
@@ -415,7 +451,11 @@ func TestSplitSessionCountLimitReturns429(t *testing.T) {
 }
 
 func TestSplitSyncBufferOverflowDoesNotAdvanceOrPartiallyFlush(t *testing.T) {
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	id := "sync-buffer-overflow"
 	full := bytes.Repeat([]byte{'a'}, maxSplitSyncBufBytes)
 	if err := s.pushSplitChunk(id, 0, full, false); err != nil {
@@ -504,7 +544,11 @@ func TestSplitTCPGetCancellationClosesTargetAndUnblocksUpload(t *testing.T) {
 
 	port := listener.Addr().(*net.TCPAddr).Port
 	init := []byte{ModeTCPProxy, AddrIPv4, 127, 0, 0, 1, byte(port >> 8), byte(port)}
-	s := &Server{}
+	ob, err := newOutboundPolicy([]string{"127.0.0.1/32", "::1/128"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{outbound: ob}
 	const id = "cancel-tcp-split"
 	if err := s.pushSplitChunk(id, 0, init, false); err != nil {
 		t.Fatal(err)

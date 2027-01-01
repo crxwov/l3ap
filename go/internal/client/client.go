@@ -451,7 +451,7 @@ func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2
 				err = fmt.Errorf("short probe read: %d", n)
 			}
 			if lane != LaneH3 || !errors.Is(err, ErrStalled16K) {
-				c.markLaneFailedUnlessCanceled(pctx, lane, n >= stallZoneMinBytes && n <= stallZoneMaxBytes)
+				c.markLaneFailedUnlessCanceled(pctx, lane, false)
 			}
 			return 0, err
 		}
@@ -477,9 +477,16 @@ func (c *Client) ProbeAndSelectLane(ctx context.Context) (chosen uint8, h3Ms, h2
 		c.preferred.Store(uint32(LaneH3))
 		return LaneH3, h3Ms, h2Ms, h3Err, h2Err
 	}
-	if h3Err == nil && h2Err == nil && h3Ms > h2Ms*1.8 {
-		c.preferred.Store(uint32(LaneH2))
-		return LaneH2, h3Ms, h2Ms, h3Err, h2Err
+	if h3Err == nil && h2Err == nil {
+		h3Mbps, h2Mbps := c.LaneMbps()
+		preferH2 := h3Ms > h2Ms*1.8
+		if h3Mbps > 0 && h2Mbps > 0 {
+			preferH2 = h2Mbps > h3Mbps*1.8
+		}
+		if preferH2 {
+			c.preferred.Store(uint32(LaneH2))
+			return LaneH2, h3Ms, h2Ms, h3Err, h2Err
+		}
 	}
 	c.preferred.Store(uint32(LaneH3))
 	return LaneH3, h3Ms, h2Ms, h3Err, h2Err
@@ -774,7 +781,7 @@ func (c *Client) openBidirectional(ctx context.Context, lane uint8, initHeader [
 		c.markLaneFailedUnlessCanceled(ctx, lane, false)
 		return nil, nil, fmt.Errorf("unexpected status %d on lane %d", resp.StatusCode, lane)
 	}
-	if lane == LaneH3 {
+	if lane == LaneH3 && (len(initHeader) == 0 || initHeader[0] != server.ModeUDPRelay) {
 		resp.Body = NewStallGuardReader(resp.Body, defaultStallLimit, func() {
 			c.markLaneFailedUnlessCanceled(ctx, LaneH3, true)
 		})
