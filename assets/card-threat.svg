@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="648" height="82" viewBox="0 0 648 82" role="img" aria-label="модель угроз">
+  <rect x="1" y="1" width="646" height="80" rx="14" fill="#17171a" stroke="#36363e"/>
+  <defs>
+    <clipPath id="edge"><rect x="2" y="2" width="644" height="78" rx="13"/></clipPath>
+    <pattern id="ct" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="0.8" fill="#2d2d36"/></pattern>
+  </defs>
+  <rect x="520" y="2" width="126" height="78" fill="url(#ct)" clip-path="url(#edge)" opacity="0.55"/>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <circle cx="24" cy="26.5" r="2.8" fill="#e52b20"/>
+    <text x="34" y="31" fill="#f4f4f6" font-size="14" font-weight="600">без сказок про «полный антидетект»</text>
+    <text x="22" y="54" fill="#9a9aa4" font-size="12">наблюдатель всё равно видит ip/asn, транспорт и тайминги. задача l3ap/2 — убрать тривиальные маркеры</text>
+    <text x="22" y="70" fill="#7c7c86" font-size="11.5">и пережить резаный udp, залипания ~16 кб, потерю пакетов и активное зондирование</text>
+  </g>
+</svg>

@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <sub>боевой go-носитель (<code>go/</code>) и c++17-ядро. без сказок про «полный антидетект»: наблюдатель всё равно видит ip/asn, транспорт и тайминги — задача убрать тривиальные маркеры и пережить резаный udp, залипания ~16 кб и активное зондирование.</sub>
+  <img src="assets/card-threat.svg" alt="без сказок про полный антидетект" width="648" height="82">
 </p>
 
 <h2 align="center">что внутри</h2>
@@ -45,15 +45,22 @@
   <img src="assets/arch-diagram.svg" alt="архитектура l3ap/2" width="100%">
 </p>
 
-- **выбор полосы и EWMA**: `512 KiB` проба, гистерезис по EWMA, короткий EOF не помечается как `Stalled16K`, таймер залипания не рвёт молчащий `ModeUDPRelay`.
-- **нарезка и `split`**: `uTLS` поверх нарезки `ClientHello` (`24..48` Б), случайный `InitialPacketSize` (`1200..1350` Б), `GET` вниз + `6` параллельных `POST` вверх для CDN.
-- **живые счётчики**: `countingWriter` в SOCKS5 для открытых TCP и обеих сторон UDP + серверный `SubjectStats(credID)`.
+<p align="center">
+  <img src="assets/card-arch-ewma.svg" alt="полосы и ewma" width="212" height="118">
+  <img src="assets/card-arch-frag.svg" alt="нарезка и split" width="212" height="118">
+  <img src="assets/card-arch-socks.svg" alt="живые счётчики" width="212" height="118">
+</p>
 
 <h2 align="center">серверная безопасность</h2>
 
-- **фильтр исходящих адресов (`outbound.go`)**: проверка конечных IP после DNS и `Unmap()` для IPv4-mapped IPv6; блокировка loopback, private, link-local, multicast, своих интерфейсных адресов и спец-диапазонов IANA. TCP подключается к уже проверенному IP-литералу без повторного DNS.
-- **мульти-ключи и отзыв (`auth.go`)**: отдельный `id`, `account_id`, `psk_hex` на устройство при обратной совместимости с одиночным `psk_hex`. constant-time проверка, привязка `credID` к `SessionID`, мгновенная отмена активных стримов и resumable-сессий при отзыве.
-- **антиповторы и decoy**: `HKDF-SHA256` + `HMAC-SHA256` cookie `__Host-sid`, окно `±30 с`, кэш повторов до `262144` записей, всё чужое прозрачно уходит на живой HTTPS origin.
+<p align="center">
+  <img src="assets/card-sec-outbound.svg" alt="фильтр исходящих ip" width="320" height="114">
+  <img src="assets/card-sec-auth.svg" alt="мульти-ключи и отзыв" width="320" height="114">
+</p>
+<p align="center">
+  <img src="assets/card-sec-decoy.svg" alt="decoy и антиповторы" width="320" height="114">
+  <img src="assets/card-sec-resume.svg" alt="безопасная докачка" width="320" height="114">
+</p>
 
 <h2 align="center">полевые замеры</h2>
 

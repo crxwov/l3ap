@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="114" viewBox="0 0 320 114" role="img" aria-label="мульти-ключи и отзыв">
+  <rect x="1" y="1" width="318" height="112" rx="14" fill="#17171a" stroke="#36363e"/>
+  <defs>
+    <clipPath id="edge"><rect x="2" y="2" width="316" height="110" rx="13"/></clipPath>
+    <pattern id="cs2" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="0.8" fill="#2d2d36"/></pattern>
+  </defs>
+  <rect x="210" y="2" width="108" height="58" fill="url(#cs2)" clip-path="url(#edge)" opacity="0.6"/>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <circle cx="23" cy="25.5" r="2.8" fill="#e52b20"/>
+    <text x="33" y="30" fill="#f4f4f6" font-size="15.5" font-weight="600">мульти-ключи и отзыв</text>
+    <text x="20" y="54" fill="#a8a8b2" font-size="11.8">• отдельный psk на каждое устройство</text>
+    <text x="20" y="73" fill="#a8a8b2" font-size="11.8">• привязка credID и отмена стримов</text>
+    <text x="20" y="92" fill="#7f7f8a" font-size="11">auth.go · constant-time проверка</text>
+  </g>
+</svg>
