@@ -331,7 +331,7 @@ func (c *Client) makeH3Client(fragInitial bool) *http.Client {
 	if fragInitial {
 		qcfg.InitialPacketSize = frag.RandomQUICInitialSize()
 	}
-	tr := &http3.Transport{TLSClientConfig: h3TLS, QUICConfig: qcfg}
+	tr := &http3.Transport{TLSClientConfig: h3TLS, QUICConfig: qcfg, EnableDatagrams: true}
 	if c.cfg.ProtectFD != nil || len(c.cfg.HopPorts) > 0 {
 		lc := net.ListenConfig{Control: frag.ProtectControl(c.cfg.ProtectFD)}
 		tr.Dial = func(ctx context.Context, addr string, tlsCfg *tls.Config, quicCfg *quic.Config) (*quic.Conn, error) {

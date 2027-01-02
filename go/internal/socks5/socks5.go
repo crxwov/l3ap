@@ -325,6 +325,72 @@ func (s *Server) handleUDPAssociate(ctrl net.Conn, atyp byte) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	if ds, err := s.cli.DialUDPDatagram(ctx); err == nil {
+		defer ds.Close()
+		laddr := udpConn.LocalAddr().(*net.UDPAddr)
+		reply := []byte{0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, byte(laddr.Port >> 8), byte(laddr.Port)}
+		if _, err := ctrl.Write(reply); err != nil {
+			return
+		}
+		_ = ctrl.SetDeadline(time.Time{})
+
+		var clientAddr atomic.Pointer[net.UDPAddr]
+		relayDone := make(chan struct{}, 2)
+		go func() {
+			defer func() { relayDone <- struct{}{} }()
+			for {
+				frame, err := ds.ReceiveDatagram(ctx)
+				if err != nil {
+					return
+				}
+				if dst := clientAddr.Load(); dst != nil {
+					pkt := make([]byte, 3+len(frame))
+					copy(pkt[3:], frame)
+					if _, err := udpConn.WriteToUDP(pkt, dst); err == nil {
+						s.recv.Add(int64(len(frame)))
+					}
+				}
+			}
+		}()
+		go func() {
+			defer func() { relayDone <- struct{}{} }()
+			rx := make([]byte, 65536)
+			for {
+				n, src, err := udpConn.ReadFromUDP(rx)
+				if err != nil {
+					return
+				}
+				if n <= 4 || rx[0] != 0 || rx[1] != 0 || rx[2] != 0 {
+					continue
+				}
+				clientAddr.Store(src)
+				if err := ds.SendDatagram(rx[3:n]); err == nil {
+					s.sent.Add(int64(n - 3))
+				}
+			}
+		}()
+		ctrlDone := make(chan struct{})
+		go func() {
+			_, _ = io.Copy(io.Discard, ctrl)
+			close(ctrlDone)
+		}()
+		relayFinished := 0
+		select {
+		case <-ctrlDone:
+		case <-relayDone:
+			relayFinished = 1
+			_ = ctrl.Close()
+			<-ctrlDone
+		}
+		cancel()
+		_ = udpConn.Close()
+		_ = ds.Close()
+		for relayFinished < 2 {
+			<-relayDone
+			relayFinished++
+		}
+		return
+	}
 	ts, err := s.cli.DialUDP(ctx)
 	if err != nil {
 		_, _ = ctrl.Write([]byte{0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0})

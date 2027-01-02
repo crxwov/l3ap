@@ -82,6 +82,9 @@ type Client struct {
 	lastErr               atomic.Value
 	h2PlainTr             *http2.Transport
 	h3HopTr               *http3.Transport
+	h3DgramMu             sync.Mutex
+	h3DgramConn           *http3.ClientConn
+	h3DgramQConn          *quic.Conn
 	clockOffsetSec        atomic.Int64
 	adaptiveProfiles      []*AdaptiveProfile
 	activeProfile         atomic.Pointer[AdaptiveProfile]
@@ -143,6 +146,7 @@ func New(cfg Config) (*Client, error) {
 	h3Tr := &http3.Transport{
 		TLSClientConfig: h3TLS,
 		QUICConfig:      qcfg,
+		EnableDatagrams: true,
 	}
 	// Give each H3 authority its own UDP socket for port hopping, while keeping
 	// the protected socket path for Android clients without hopping too.
@@ -293,6 +297,13 @@ func (c *Client) Close() {
 	if c.whitelistCli != nil {
 		c.whitelistCli.Close()
 	}
+	c.h3DgramMu.Lock()
+	if c.h3DgramQConn != nil {
+		_ = c.h3DgramQConn.CloseWithError(0, "client closed")
+		c.h3DgramQConn = nil
+		c.h3DgramConn = nil
+	}
+	c.h3DgramMu.Unlock()
 	if c.h3Tr != nil {
 		_ = c.h3Tr.Close()
 	}

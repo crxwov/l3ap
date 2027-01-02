@@ -42,6 +42,7 @@ const (
 	ModeResume            = 0x07
 	ModeTCPProxyResumable = 0x08
 	ModeResumeAck         = 0x0A // App-level ACK, distinct from the l3ap/2 StreamAck frame.
+	ModeUDPDatagram       = 0x0B // RFC 9297 HTTP/3 unreliable datagram UDP relay.
 
 	ResumeAckHeader  = "L3AP-Resume-Ack"
 	ResumeAckVersion = "v1"
@@ -287,8 +288,9 @@ func New(cfg Config, cert tls.Certificate) (*Server, error) {
 	}
 
 	s.h3Srv = &http3.Server{
-		Addr:    s.addr,
-		Handler: mux,
+		Addr:            s.addr,
+		Handler:         mux,
+		EnableDatagrams: true,
 		TLSConfig: http3.ConfigureTLSConfig(&tls.Config{
 			Certificates: []tls.Certificate{cert},
 			MinVersion:   tls.VersionTLS13,
@@ -791,6 +793,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.handleSplit(w, r, splitID)
 		return
 	}
+	if r.Method == http.MethodConnect {
+		s.handleUDPDatagram(w, r)
+		return
+	}
 
 	var modeBuf [1]byte
 	if _, err := io.ReadFull(r.Body, modeBuf[:]); err != nil {
@@ -809,6 +815,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.handleEcho(w, r)
 	case ModeUDPRelay:
 		s.handleUDPRelay(w, r)
+	case ModeUDPDatagram:
+		s.handleUDPDatagram(w, r)
 	case ModeDownloadResumable:
 		s.handleDownloadResumable(w, r)
 	case ModeResume:
