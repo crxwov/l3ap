@@ -23,7 +23,7 @@ const (
 	TokenTagLen   = 16
 	TokenBinLen   = TokenNonceLen + TokenPlainLen + TokenTagLen
 	TokenB64Len   = 66
-	AuthSkewSec   = 30
+	AuthSkewSec   = 120
 	// ReplayCap retains up to 262144 requests for at least 60 seconds.
 	// When full, all authenticated requests are rejected until entries expire.
 	ReplayCap        = 1 << 18

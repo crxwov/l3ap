@@ -82,6 +82,7 @@ type Client struct {
 	lastErr               atomic.Value
 	h2PlainTr             *http2.Transport
 	h3HopTr               *http3.Transport
+	clockOffsetSec        atomic.Int64
 	adaptiveProfiles      []*AdaptiveProfile
 	activeProfile         atomic.Pointer[AdaptiveProfile]
 	adaptiveSwitches      atomic.Uint64
@@ -304,6 +305,36 @@ func (c *Client) Close() {
 func (c *Client) FragConfig() frag.Config { return c.fragCfg }
 func (c *Client) ServerURL() string       { return c.url }
 func (c *Client) ServerName() string      { return c.cfg.ServerName }
+
+func (c *Client) nowSec() uint32 {
+	return uint32(time.Now().Unix() + c.clockOffsetSec.Load())
+}
+
+// syncClockFromResponse adjusts clockOffsetSec from the server's HTTP Date header
+// when local device time has drifted beyond 15 seconds (capped to +/- 365 days).
+func (c *Client) syncClockFromResponse(resp *http.Response) bool {
+	if resp == nil {
+		return false
+	}
+	raw := resp.Header.Get("Date")
+	if raw == "" {
+		return false
+	}
+	serverTime, err := http.ParseTime(raw)
+	if err != nil {
+		return false
+	}
+	offset := serverTime.Unix() - time.Now().Unix()
+	if offset > -15 && offset < 15 {
+		return false
+	}
+	const maxOffset = 365 * 86400
+	if offset < -maxOffset || offset > maxOffset {
+		return false
+	}
+	c.clockOffsetSec.Store(offset)
+	return true
+}
 
 func (c *Client) LaneStats() (h3Fails, h3Stalls, h2Fails, h2Stalls uint64) {
 	return c.lanes[LaneH3].failures.Load(), c.lanes[LaneH3].stalls.Load(),
@@ -599,6 +630,7 @@ func (c *Client) openStreamWithHeaders(ctx, healthCtx context.Context, lane uint
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
+		c.syncClockFromResponse(resp)
 		_ = resp.Body.Close()
 		c.markLaneFailedUnlessCanceled(ctx, lane, false)
 		return nil, fmt.Errorf("unexpected status %d on lane %d", resp.StatusCode, lane)
@@ -816,6 +848,7 @@ func (c *Client) openBidirectional(ctx context.Context, lane uint8, initHeader [
 		return nil, nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
+		c.syncClockFromResponse(resp)
 		_ = resp.Body.Close()
 		_ = pw.Close()
 		_ = pr.Close()

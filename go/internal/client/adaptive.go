@@ -780,6 +780,7 @@ func (c *Client) openBidirectionalOnProfile(ctx context.Context, p *AdaptiveProf
 		return nil, nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
+		c.syncClockFromResponse(resp)
 		_ = resp.Body.Close()
 		_ = pw.Close()
 		_ = pr.Close()
@@ -809,6 +810,7 @@ func (c *Client) openStreamOnProfile(ctx context.Context, p *AdaptiveProfile, bo
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
+		c.syncClockFromResponse(resp)
 		_ = resp.Body.Close()
 		return nil, fmt.Errorf("unexpected status %d on profile %s", resp.StatusCode, p.Name)
 	}

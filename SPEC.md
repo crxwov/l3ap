@@ -1,6 +1,8 @@
 # l3ap/2 / спецификация
 
-актуализировано по боевому Go-носителю (`go/`) и состоянию на январь 2027 года.
+актуальная спецификация боевого Go-протокола (`go/`), январь 2027 года.
+
+> **примечание про C++17-ядро**: файлы `l3ap.cpp`, `crypto.cpp`, `decoy.cpp` в корне репозитория — это отдельная референс-/лабораторная реализация. боевые бинарники Go (`go/`) не используют cgo и не линкуются с C++-ядром.
 
 ## от чего отказались
 
@@ -16,49 +18,62 @@
 
 ## архитектура Go-носителя (`go/`)
 
-1. **несущая обложка**: стандартный HTTP/3 (`ALPN: h3`, `quic-go`) с резервом HTTP/2 поверх TLS 1.3/TCP (`ALPN: h2`, `uTLS` + нарезка `ClientHello`). C++17-ядро остаётся отвязанным от транспорта через `CarrierFeedback`.
-2. **активное прикрытие**: всё, что не прошло `auth.Gate.InspectWithSubject` (метод, `tunnel_path`, валидный cookie `__Host-sid` с constant-time проверкой HMAC и кэшем антиповторов), проксируется на живой HTTP-источник (`decoy_upstream`).
-3. **мульти-ключи и отзыв (`go/internal/auth/auth.go`)**:
+1. **несущая обложка**:
+   - HTTP/3 (`ALPN: h3`) поверх `quic-go` с встроенным BBRv1 (ранний сброс темпа при росте RTT, BBRv2-подобный `ProbeRTT` `0.5 * BDP` раз в 20 секунд)
+   - резерв HTTP/2 (`ALPN: h2`) поверх TLS 1.3/TCP (`uTLS` + нарезка `ClientHello`, на сервере `TCP_NOTSENT_LOWAT = 16384`)
+   - **удалённая настройка (`Tuning`)**: сервер может передавать через подписку JSON-блок `tuning` (окна QUIC/H2, буферы, `h2_max_frame_kb`, `preferred_profile`, `disable_profiles`, веса скоринга); значения безопасно ограничиваются на клиенте
+2. **активное прикрытие**: всё, что не прошло `auth.Gate.InspectWithSubject` (метод, `tunnel_path`, длина и валидность cookie `__Host-sid`, constant-time HMAC и кэш антиповторов), проксируется на живой HTTP-источник (`decoy_upstream`). мусорные запросы без корректного метода, пути или длины cookie отсекаются до вычисления HMAC.
+3. **аутентификация, мульти-ключи и часы (`go/internal/auth/auth.go`)**:
    - шифрование транспорта и forward secrecy обеспечивает TLS 1.3
    - `HKDF-SHA256` из 32-байтного `PSK` выводит `token_key` и `mask_key`
    - cookie `__Host-sid` (66 символов base64url = 49 байт): `nonce(8) || masked(session_id(16) + lane(1) + epoch(4) + ts_sec(4)) || HMAC-SHA256(token_key, nonce || masked)[0..16]`
-   - поддерживается список `credentials` (`id`, `account_id`, `psk_hex`) и совместимый одиночный `psk_hex`; при проверке перебираются все активные ключи
-   - `sessionEntry` привязан к `credID`; чужой ключ не может переиспользовать `SessionID`
-   - `Server.RevokeCredential(id)` удаляет ключ и сессии, отменяет активные контексты запросов и закрывает resumable-сессии только этого устройства
-   - сервер ведёт учёт байтов на субъект (`SubjectStats(credID)`)
+   - допустимый рассинхрон часов `AuthSkewSec = 120` секунд (окно антиповтора `240` секунд, квота `MaxReplayPerCred = 16384` в мульти-ключевом режиме)
+   - при non-200 ответе клиент читает HTTP-заголовок `Date` и автоматически корректирует смещение `clockOffsetSec`, если часы устройства ушли больше чем на 15 секунд
+   - поддерживается список `credentials` (`id`, `account_id`, `psk_hex`) и совместимый одиночный `psk_hex`
+   - `SIGHUP` вызывает `Server.ReloadConfig(cfg)`: безопасно перечитывает одиночный `psk_hex`, отказывается принимать пустой список, добавляет новые ключи, отзывает удалённые и ротирует ключи при смене `PSK` или `account_id` (с обрывом активных соединений старого ключа)
+   - при указании `admin_listen` на loopback-адресе поднимается локальный HTTP-интерфейс: `GET /stats` и `POST /revoke?id=<credID>`
 4. **политика исходящих назначений (`go/internal/server/outbound.go`)**:
    - проверяются конечные адреса после разрешения имени и `Unmap()` для IPv4-mapped IPv6
-   - блокируются `blocked_outbound_cidrs`, адреса локальных интерфейсов, loopback, private, link-local, multicast, unspecified и спец-диапазоны IANA (`0.0.0.0/8`, `100.64.0.0/10`, `192.0.0.0/24`, `192.0.2.0/24`, `198.18.0.0/15`, `198.51.100.0/24`, `203.0.113.0/24`, `240.0.0.0/4`, `64:ff9b::/96`, `64:ff9b:1::/48`, `100::/64`, `2001:db8::/32`, `2001:2::/48`, `fc00::/7`)
-   - явные исключения задаются только через `allowed_outbound_cidrs` (используется в локальных тестах)
-   - при нескольких DNS-записях отказ хотя бы одной отклоняет всю цель; TCP подключается к уже проверенному IP-литералу; политика применяется в TCP, resumable TCP, UDP и `split`
-5. **режимы и выбор полосы (`go/internal/client/`)**:
-   - 4-уровневая лестница (`ladder.go`): `direct-h3` → `direct-h2` → `cascade-h2` → `whitelist-split` с уважением `LaneMode` и `PickLane()`
-   - `ProbeAndSelectLane` использует `512 KiB` и EWMA-гистерезис; мгновенный короткий EOF больше не помечается как `Stalled16K`
-   - детектор залипания `StallGuardReader` не оборачивает `ModeUDPRelay`, чтобы не рвать молчащие двусторонние потоки
-   - живые счётчики SOCKS5 (`countingWriter`) обновляются во время работы TCP-соединения и для обеих сторон UDP
-6. **согласованная докачка TCP (`L3AP-Resume-Ack: v1`)**:
-   - `ModeTCPProxyResumable` (`0x08`) + `ModeResume` (`0x07`) + `ModeResumeAck` (`0x0A`) восстанавливают чтение вниз с буфером до `256 KiB` и backpressure
-   - старт набора TCP в `resume.go` привязан к `r.Context()` (после установки соединения время жизни сессии остаётся независимым от HTTP-запроса)
-   - при исчерпании повторов и недоборе известной длины клиент возвращает `io.ErrUnexpectedEOF`
-   - старые серверы без заголовка `L3AP-Resume-Ack: v1` остаются в legacy-режиме; upstream writer не replay-ится при миграции
+   - блокируются исходящий порт `25` (SMTP), `blocked_outbound_cidrs`, локальные интерфейсы, loopback, private, link-local, multicast, unspecified и спец-диапазоны IANA
+   - при нескольких DNS-записях отказ хотя бы одной отклоняет всю цель; TCP подключается к уже проверенному IP-литералу
+5. **выбор полосы и adaptive tuner (`go/internal/client/`)**:
+   - режимы: `adaptive` (по умолчанию в Connect), `auto`, `h3`, `h2`, `split`
+   - `adaptive` измеряет `echo` (unloaded RTT/jitter), `download` с параллельным `echo` (loaded RTT/jitter — выявление bufferbloat) и `upload`
+   - `split` ограничен глобально `maxSplitSessions = 4096` и по ключу `maxSplitSessionsPerCred = 128`
 
-## форматы кадров C++17-ядра `l3ap/2`
+## проводной формат Go-протокола v1
 
-| тип | байт 0 | структура | назначение |
+все потоковые запросы — `POST <tunnel_path>` (или `GET/POST <tunnel_path>?s=<id>&seq=<n>[&fin=1]` для `split`) с авторизационным cookie `__Host-sid`. первый байт тела POST-запроса (или `seq=0` в `split`) задаёт режим:
+
+| режим | байт 0 | формат запроса после байта 0 | ответ сервера |
 |---|---:|---|---|
-| `IpWhole` | `0x00` | `[ip]` | RFC 9484 context 0, до 1100 Б |
-| `IpFrag` | `0x01` | `[msg_id:4][idx:1][cnt:1][len:2][data][pad]` | L3 до 1500 Б (2 фрагмента) |
-| `IpPadded` | `0x02` | `[len:2][data][pad]` | экспериментальный паддинг L3 |
-| `Control` | `0x03` | `[seq:8][len:2][payload][pad]` | надёжный SACK ARQ (окно 64, 2 повтора) |
-| `Ack` | `0x04` | `[high:8][mask:8][lane:1][pad]` | групповые подтверждения только для `Control` |
-| `StreamData` | `0x05` | `[sid:4][off:8][flags:1][len:2][data][pad]` | Split-L4 стримы с буфером докачки 64 КБ |
-| `UdpDatagram` | `0x06` | `[flow_id:4][len:2][data][pad]` | UDP без двойного ARQ |
-| `Chaff` | `0x07` | `[len:2][zeros]` | служебное заполнение (выключено по умолчанию) |
-| `BulkProbe` | `0x08` | `[lane:1][pid:4][off:4][total:4][len:2][data]` | проверка тела `> 32 КБ` мимо ARQ-окна |
-| `StreamAck` | `0x09` | `[sid:4][rx_next:8][flags:1]` | кумулятивный авто-ACK стрима |
+| `ModeTCPProxy` | `0x01` | `[addr]` | `[status:1]` (`0x00` ок, `0x01` битый адрес, `0x02` ошибка dial), далее сырой TCP |
+| `ModeDownload` | `0x02` | `[length:8 BE]` | поток случайных байт указанной длины (до `256 MiB`) |
+| `ModeUpload` | `0x03` | сырые байты до EOF | `[bytes:8 BE][elapsed_us:8 BE]` |
+| `ModeEcho` | `0x04` | повторяющиеся `[len:2 BE][payload]` | эхо тех же кадров |
+| `ModeUDPRelay` | `0x05` | повторяющиеся `[addr][len:2 BE][payload]` | повторяющиеся `[addr][len:2 BE][payload]` |
+| `ModeDownloadResumable` | `0x06` | `[length:8 BE]` | `[session_id:16]` + поток байт |
+| `ModeResume` | `0x07` | `[session_id:16][offset:8 BE]` | продолжение потока с `offset` |
+| `ModeTCPProxyResumable` | `0x08` | `[addr]` | `[session_id:16][status:1]` + поток (с `L3AP-Resume-Ack: v1`) |
+| `ModeResumeAck` | `0x0A` | `[session_id:16][acked:8 BE]` | подтверждение получения (backpressure) |
+| reserved (future v2+) | `0x80..0xFF` | зарезервировано для версионированных расширений | — |
+
+### кодирование `[addr]`
+
+| `atype` | байт 0 | структура |
+|---|---:|---|
+| `AddrIPv4` | `0x01` | `[ipv4:4][port:2 BE]` |
+| `AddrDomain` | `0x03` | `[len:1][domain:len][port:2 BE]` |
+| `AddrIPv6` | `0x04` | `[ipv6:16][port:2 BE]` |
+
+### `split`-транспорт (через CDN)
+
+- **downstream**: `GET <tunnel_path>?s=<hex_id>` (тело ответа — поток сервера)
+- **upstream**: конкурентные `POST <tunnel_path>?s=<hex_id>&seq=<n>[&fin=1]`; сервер отвечает `204 No Content` или `429 Too Many Requests` (`Retry-After: 0`) при переполнении буфера
+- **ограничение приватности**: TLS завершается на CDN, поэтому без дополнительного внутреннего AEAD-слоя прокси-провайдер CDN видит содержимое `split`-сессии
 
 ## открытые задачи
 
-- независимые полевые A/B замеры заметности сеанса против `Hysteria 2`, `TrustTunnel` и `VLESS+REALITY`
-- оценка альтернативного congestion control (`Brutal` / `BBR`) для потерь `5–15%` на LTE
-- полноценное переиспользование сессий для upstream записи при смене пути
+- внутренний AEAD-слой для `split` через недоверенный CDN
+- подсказка `key_id` в cookie для ускорения проверки на тысячах ключей
+- независимые полевые A/B замеры отпечатка против `Hysteria 2`, `TrustTunnel` и `VLESS+REALITY` (включая `HTTP/2 SETTINGS` и QUIC-отпечаток)

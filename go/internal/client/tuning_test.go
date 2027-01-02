@@ -1,8 +1,10 @@
 package client
 
 import (
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTuningDefaultsAndClamping(t *testing.T) {
@@ -66,5 +68,28 @@ func TestParseTuningJSONAndAdaptiveSelection(t *testing.T) {
 		if p.Name == "h2-frag" || p.Name == "h2-firefox" {
 			t.Fatalf("disabled profile %s should not be registered", p.Name)
 		}
+	}
+}
+
+func TestClientSyncClockFromDateHeader(t *testing.T) {
+	c, err := New(Config{
+		ServerAddr: "127.0.0.1:1",
+		ServerName: "localhost",
+		PSKHex:     strings.Repeat("ab", 32),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	resp := &http.Response{
+		StatusCode: http.StatusNotFound,
+		Header:     http.Header{"Date": []string{time.Now().UTC().Add(10 * time.Minute).Format(http.TimeFormat)}},
+	}
+	if !c.syncClockFromResponse(resp) {
+		t.Fatal("expected syncClockFromResponse to update clockOffsetSec")
+	}
+	if off := c.clockOffsetSec.Load(); off < 590 || off > 610 {
+		t.Fatalf("expected corrected clock offset near +600s, got %d", off)
 	}
 }
