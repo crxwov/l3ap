@@ -26,8 +26,9 @@ const (
 	AuthSkewSec   = 30
 	// ReplayCap retains up to 262144 requests for at least 60 seconds.
 	// When full, all authenticated requests are rejected until entries expire.
-	ReplayCap   = 1 << 18
-	SessionIdle = 600
+	ReplayCap        = 1 << 18
+	MaxReplayPerCred = 16384
+	SessionIdle      = 600
 	// SessionCap limits retained sessions; new sessions are rejected while all slots are live.
 	SessionCap = 4096
 	CookieName = "__Host-sid"
@@ -177,6 +178,7 @@ type replayKey struct {
 
 type replayEntry struct {
 	key        replayKey
+	credID     string
 	expiresSec uint64
 }
 
@@ -211,6 +213,7 @@ type Gate struct {
 	replayHead   int
 	replayCount  int
 	replayIndex  map[replayKey]struct{}
+	replayByCred map[string]int
 	sessions     map[[SessionIDLen]byte]*sessionEntry
 	lastPruneSec uint32
 	rejected     uint64
@@ -252,6 +255,7 @@ func NewMultiKeyGate(creds []Credential, tunnelPath string, allowAnyLane bool) (
 		tunnelPath:   tunnelPath,
 		allowAnyLane: allowAnyLane,
 		replayIndex:  make(map[replayKey]struct{}),
+		replayByCred: make(map[string]int),
 		sessions:     make(map[[SessionIDLen]byte]*sessionEntry),
 	}, nil
 }
@@ -307,6 +311,16 @@ func (g *Gate) RevokeCredential(id string) bool {
 	return true
 }
 
+func (g *Gate) CredentialIDs() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]string, len(g.creds))
+	for i, c := range g.creds {
+		out[i] = c.id
+	}
+	return out
+}
+
 func (g *Gate) TunnelPath() string { return g.tunnelPath }
 
 func (g *Gate) Rejected() uint64 {
@@ -325,6 +339,15 @@ func (g *Gate) InspectWithSubject(method, path, cookieHeader string, nowSec uint
 		nowSec = uint32(time.Now().Unix())
 	}
 	val, hasCookie := extractCookieSID(cookieHeader)
+
+	methodOK := strings.EqualFold(method, "POST") || strings.EqualFold(method, "CONNECT") || strings.EqualFold(method, "GET")
+	pathOK := path == g.tunnelPath
+	if !methodOK || !pathOK || !hasCookie || len(val) != TokenB64Len {
+		g.mu.Lock()
+		g.rejected++
+		g.mu.Unlock()
+		return BindToken{}, "", "", false
+	}
 
 	g.mu.Lock()
 	creds := g.creds
@@ -349,9 +372,7 @@ func (g *Gate) InspectWithSubject(method, path, cookieHeader string, nowSec uint
 		}
 	}
 
-	methodOK := strings.EqualFold(method, "POST") || strings.EqualFold(method, "CONNECT") || strings.EqualFold(method, "GET")
-	pathOK := path == g.tunnelPath
-	if !methodOK || !pathOK || !hasCookie || !tokOK || tok.Lane >= 4 || !withinSkew(nowSec, tok.TsSec) {
+	if !tokOK || tok.Lane >= 4 || !withinSkew(nowSec, tok.TsSec) {
 		g.mu.Lock()
 		g.rejected++
 		g.mu.Unlock()
@@ -374,7 +395,7 @@ func (g *Gate) InspectWithSubject(method, path, cookieHeader string, nowSec uint
 		return BindToken{}, "", "", false
 	}
 
-	if !g.checkAndRecordReplay(tok.Nonce, tag, nowSec) {
+	if !g.checkAndRecordReplayForCred(tok.Nonce, tag, matchedCredID, nowSec) {
 		g.rejected++
 		return BindToken{}, "", "", false
 	}
@@ -464,14 +485,29 @@ func checkAndMarkEpoch(seen *bool, maxEpoch *uint32, mask *uint64, epoch uint32)
 }
 
 func (g *Gate) checkAndRecordReplay(nonce [TokenNonceLen]byte, tag [TokenTagLen]byte, nowSec uint32) bool {
+	return g.checkAndRecordReplayForCred(nonce, tag, "", nowSec)
+}
+
+func (g *Gate) checkAndRecordReplayForCred(nonce [TokenNonceLen]byte, tag [TokenTagLen]byte, credID string, nowSec uint32) bool {
 	now := uint64(nowSec)
 	for g.replayCount > 0 && g.replay[g.replayHead].expiresSec < now {
-		delete(g.replayIndex, g.replay[g.replayHead].key)
+		evicted := g.replay[g.replayHead]
+		delete(g.replayIndex, evicted.key)
+		if evicted.credID != "" && g.replayByCred != nil {
+			if n := g.replayByCred[evicted.credID]; n <= 1 {
+				delete(g.replayByCred, evicted.credID)
+			} else {
+				g.replayByCred[evicted.credID] = n - 1
+			}
+		}
 		g.replayHead = (g.replayHead + 1) % ReplayCap
 		g.replayCount--
 	}
 	key := replayKey{nonce: nonce, tag: tag}
 	if _, exists := g.replayIndex[key]; exists || g.replayCount == ReplayCap {
+		return false
+	}
+	if credID != "" && len(g.creds) > 1 && g.replayByCred != nil && g.replayByCred[credID] >= MaxReplayPerCred {
 		return false
 	}
 	expires := now + AuthSkewSec*2
@@ -483,8 +519,14 @@ func (g *Gate) checkAndRecordReplay(nonce [TokenNonceLen]byte, tag [TokenTagLen]
 		}
 	}
 	tail := (g.replayHead + g.replayCount) % ReplayCap
-	g.replay[tail] = replayEntry{key: key, expiresSec: expires}
+	g.replay[tail] = replayEntry{key: key, credID: credID, expiresSec: expires}
 	g.replayIndex[key] = struct{}{}
+	if credID != "" {
+		if g.replayByCred == nil {
+			g.replayByCred = make(map[string]int)
+		}
+		g.replayByCred[credID]++
+	}
 	g.replayCount++
 	return true
 }

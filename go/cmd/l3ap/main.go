@@ -76,8 +76,26 @@ func runServer(args []string) {
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-	<-sig
-	_ = srv.Close()
+	reloadCh := notifyReload()
+	for {
+		select {
+		case <-sig:
+			_ = srv.Close()
+			return
+		case <-reloadCh:
+			nextCfg, err := server.LoadConfig(*cfgPath)
+			if err != nil {
+				log.Printf("SIGHUP config reload failed: %v", err)
+				continue
+			}
+			added, revoked, err := srv.ReloadCredentials(nextCfg.Credentials)
+			if err != nil {
+				log.Printf("SIGHUP credential reload failed: %v", err)
+				continue
+			}
+			log.Printf("SIGHUP reloaded credentials: added=%d revoked=%d", added, revoked)
+		}
+	}
 }
 
 func parseHopPorts(raw string) []int {
@@ -103,7 +121,7 @@ func runClient(args []string) {
 	socks := fs.String("socks", "127.0.0.1:10808", "local SOCKS5 listen addr")
 	socksUser := fs.String("socks-user", "", "SOCKS5 username (or L3AP_SOCKS_USER env)")
 	socksPass := fs.String("socks-pass", "", "SOCKS5 password (or L3AP_SOCKS_PASS env)")
-	lane := fs.String("lane", "auto", "lane mode: auto|h3|h2|split")
+	lane := fs.String("lane", "adaptive", "lane mode: adaptive|auto|h3|h2|split")
 	hopPorts := fs.String("hop-ports", "", "comma-separated UDP port pool for h3 hopping")
 	cascade := fs.String("cascade", "", "optional Tier 2 cascade server host:port")
 	cascadeSNI := fs.String("cascade-sni", "", "optional TLS SNI for cascade server")
@@ -116,19 +134,33 @@ func runClient(args []string) {
 	if *addr == "" {
 		log.Fatal("--server is required")
 	}
+	laneMode := *lane
+	if laneMode == "" || laneMode == "auto" {
+		laneMode = "adaptive"
+	}
+	var tuning client.Tuning
+	if rawTuning := os.Getenv("L3AP_TUNING_JSON"); rawTuning != "" {
+		parsed, err := client.ParseTuningJSON(rawTuning)
+		if err != nil {
+			log.Printf("warning: invalid L3AP_TUNING_JSON, using defaults: %v", err)
+		} else {
+			tuning = parsed
+		}
+	}
 	cli, err := client.New(client.Config{
 		ServerAddr:    *addr,
 		ServerName:    *sni,
 		TunnelPath:    *path,
 		PSKHex:        resolvePSK(*psk),
 		InsecureTLS:   *insecure,
-		LaneMode:      *lane,
+		LaneMode:      laneMode,
 		FragEnabled:   *fragOn,
 		HopPorts:      parseHopPorts(*hopPorts),
 		CascadeAddr:   *cascade,
 		CascadeSNI:    *cascadeSNI,
 		WhitelistAddr: *whitelist,
 		WhitelistSNI:  *whitelistSNI,
+		Tuning:        tuning,
 	})
 	if err != nil {
 		log.Fatalf("init client: %v", err)
@@ -137,7 +169,9 @@ func runClient(args []string) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if *lane == "auto" {
+	if laneMode == "adaptive" {
+		cli.StartAdaptiveTuner(ctx)
+	} else if laneMode == "auto" {
 		chosen, h3Ms, h2Ms, h3Err, h2Err := cli.ProbeAndSelectLane(ctx)
 		log.Printf("auto-lane 512KB probe: chosen=lane%d (h3=%.1fms err=%v, h2=%.1fms err=%v)", chosen, h3Ms, h3Err, h2Ms, h2Err)
 		cli.StartMonitor(ctx, 0)
@@ -159,7 +193,7 @@ func runClient(args []string) {
 		log.Fatalf("start socks5: %v", err)
 	}
 	defer px.Close()
-	log.Printf("l3ap/2 v1 socks5 listening on %s -> %s (lane=%s, frag=%v)", px.Addr(), *addr, *lane, *fragOn)
+	log.Printf("l3ap/2 v1 socks5 listening on %s -> %s (lane=%s, frag=%v)", px.Addr(), *addr, laneMode, *fragOn)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)

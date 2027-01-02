@@ -26,11 +26,12 @@ type Options struct {
 	HopPorts           []int  `json:"hop_ports"`
 	CascadeAddr        string `json:"cascade_addr"`
 	CascadeSNI         string `json:"cascade_sni"`
-	WhitelistAddr      string `json:"whitelist_addr"`
-	WhitelistSNI       string `json:"whitelist_sni"`
-	InsecureTLS        bool   `json:"insecure_tls"`
-	AutoProbe          bool   `json:"auto_probe"`
-	MonitorIntervalSec int    `json:"monitor_interval_sec"`
+	WhitelistAddr      string        `json:"whitelist_addr"`
+	WhitelistSNI       string        `json:"whitelist_sni"`
+	InsecureTLS        bool          `json:"insecure_tls"`
+	AutoProbe          bool          `json:"auto_probe"`
+	MonitorIntervalSec int           `json:"monitor_interval_sec"`
+	Tuning             client.Tuning `json:"tuning,omitempty"`
 }
 
 type Instance struct {
@@ -72,12 +73,15 @@ func StartWithProtector(configJSON string, protectFn func(fd int) bool) (*Instan
 		WhitelistAddr: opts.WhitelistAddr,
 		WhitelistSNI:  opts.WhitelistSNI,
 		ProtectFD:     protectFn,
+		Tuning:        opts.Tuning,
 	})
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	if opts.AutoProbe && opts.LaneMode == "auto" {
+	if opts.LaneMode == "adaptive" {
+		cli.StartAdaptiveTuner(ctx)
+	} else if opts.AutoProbe && opts.LaneMode == "auto" {
 		_, _, _, _, _ = cli.ProbeAndSelectLane(ctx)
 		interval := time.Duration(opts.MonitorIntervalSec) * time.Second
 		cli.StartMonitor(ctx, interval)
@@ -117,6 +121,8 @@ func (i *Instance) StatsJSON() string {
 		"h2_ewma_mbps": h2M,
 		"bytes_sent":   i.px.BytesSent(),
 		"bytes_recv":   i.px.BytesReceived(),
+		"last_err":     i.cli.LastError(),
+		"adaptive":     i.cli.AdaptiveStats(),
 	})
 	return string(b)
 }

@@ -60,14 +60,40 @@ func DialChromeH2(ctx context.Context, network, addr, serverName string, insecur
 // DialChromeH2WithProtect is like DialChromeH2 and invokes protectFn on the raw
 // socket fd before connect when running inside an Android VpnService.
 func DialChromeH2WithProtect(ctx context.Context, network, addr, serverName string, insecureTLS bool, cfg Config, protectFn func(fd int) bool) (net.Conn, error) {
+	return DialUTLSH2WithProtect(ctx, network, addr, serverName, insecureTLS, cfg, utls.HelloChrome_Auto, protectFn)
+}
+
+// DialUTLSH2WithProtect dials addr over TCP with optional ClientHello
+// fragmentation and completes a TLS handshake using the specified uTLS profile.
+func DialUTLSH2WithProtect(ctx context.Context, network, addr, serverName string, insecureTLS bool, cfg Config, helloID utls.ClientHelloID, protectFn func(fd int) bool) (net.Conn, error) {
+	hctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
 	dialer := &net.Dialer{
-		Timeout:   10 * time.Second,
+		Timeout:   3 * time.Second,
 		KeepAlive: 30 * time.Second,
 		Control:   ProtectControl(protectFn),
 	}
-	rawConn, err := dialer.DialContext(ctx, network, addr)
+	rawConn, err := dialer.DialContext(hctx, network, addr)
 	if err != nil {
 		return nil, err
 	}
-	return WrapChromeH2Conn(ctx, rawConn, serverName, insecureTLS, cfg)
+	if tc, ok := rawConn.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+		_ = tc.SetReadBuffer(1 << 20)
+		_ = tc.SetWriteBuffer(256 << 10)
+	}
+	_ = rawConn.SetDeadline(time.Now().Add(3 * time.Second))
+	conn := WrapClientHelloConn(rawConn, cfg)
+	uconn := utls.UClient(conn, &utls.Config{
+		ServerName:         serverName,
+		InsecureSkipVerify: insecureTLS,
+		NextProtos:         []string{"h2", "http/1.1"},
+	}, helloID)
+	if err := uconn.HandshakeContext(hctx); err != nil {
+		_ = rawConn.Close()
+		return nil, err
+	}
+	_ = rawConn.SetDeadline(time.Time{})
+	return &utlsConnAdapter{UConn: uconn}, nil
 }

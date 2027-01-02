@@ -170,6 +170,9 @@ func (p *OutboundPolicy) resolveTarget(ctx context.Context, target string) ([]ne
 	if err != nil || port < 1 || port > 65535 {
 		return nil, 0, fmt.Errorf("invalid target port %q", portStr)
 	}
+	if port == 25 {
+		return nil, 0, fmt.Errorf("destination port 25 is blocked")
+	}
 	if addr, err := netip.ParseAddr(host); err == nil {
 		addr = addr.Unmap().WithZone("")
 		if err := p.isAllowed(addr); err != nil {

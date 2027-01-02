@@ -9,6 +9,8 @@ require (
 	golang.org/x/net v0.65.0
 )
 
+replace github.com/quic-go/quic-go => ../third_party/quic-go-bbr
+
 require (
 	github.com/andybalholm/brotli v1.0.6 // indirect
 	github.com/klauspost/compress v1.17.4 // indirect

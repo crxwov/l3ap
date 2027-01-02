@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"l3ap/internal/client"
-	"l3ap/internal/frag"
 )
 
 type Server struct {
@@ -95,6 +94,9 @@ func (s *Server) Close() error {
 
 func (s *Server) handleConn(conn net.Conn) {
 	defer conn.Close()
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+	}
 	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 
 	var verN [2]byte
@@ -217,15 +219,18 @@ func (s *Server) handleConn(conn net.Conn) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sw := frag.NewShapedWriter(&countingWriter{w: ts.Writer, n: &s.sent}, s.cli.FragConfig())
-		_, _ = io.Copy(sw, conn)
+		upBuf := make([]byte, 64*1024)
+		_, _ = io.CopyBuffer(&countingWriter{w: ts.Writer, n: &s.sent}, conn, upBuf)
 		_ = ts.Writer.Close()
 	}()
-	_, _ = io.Copy(&countingWriter{w: conn, n: &s.recv}, ts.Reader)
+	downBuf := make([]byte, 64*1024)
+	_, _ = io.CopyBuffer(&countingWriter{w: conn, n: &s.recv}, ts.Reader, downBuf)
 	_ = ts.Reader.Close()
 	if tc, ok := conn.(*net.TCPConn); ok {
 		_ = tc.CloseWrite()
 	}
+	// Prevent half-closed upload goroutines from leaking H2/H3 streams indefinitely.
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
 	<-done
 }
 

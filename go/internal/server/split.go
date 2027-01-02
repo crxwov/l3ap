@@ -19,7 +19,8 @@ const (
 	maxSplitPendingGap         = 15
 	maxSplitPendingTotalChunks = maxSplitPendingChunks * 64
 	maxSplitPendingTotalBytes  = maxSplitPendingBytes * 40
-	maxSplitSessions           = 256
+	maxSplitSessions           = 4096
+	maxSplitSessionsPerCred    = 128
 	splitIdleTimeout           = 30 * time.Second
 )
 
@@ -140,6 +141,7 @@ func (b *syncBuf) Close() error {
 
 type splitSession struct {
 	id           string
+	credID       string
 	mu           sync.Mutex
 	up           io.ReadWriteCloser
 	nextSeq      uint32
@@ -159,6 +161,10 @@ func (s *Server) getOrCreateSplit(id string) (*splitSession, error) {
 }
 
 func (s *Server) getOrCreateSplitLocked(id string, now time.Time) (*splitSession, error) {
+	return s.getOrCreateSplitForCredLocked(id, "", now)
+}
+
+func (s *Server) getOrCreateSplitForCredLocked(id, credID string, now time.Time) (*splitSession, error) {
 	if s.splitSessions == nil {
 		s.splitSessions = make(map[string]*splitSession)
 	}
@@ -184,8 +190,20 @@ func (s *Server) getOrCreateSplitLocked(id string, now time.Time) (*splitSession
 	if len(s.splitSessions) >= maxSplitSessions {
 		return nil, errSplitSessionLimit
 	}
+	if credID != "" {
+		count := 0
+		for _, existing := range s.splitSessions {
+			if existing.credID == credID {
+				count++
+			}
+		}
+		if count >= maxSplitSessionsPerCred {
+			return nil, errSplitSessionLimit
+		}
+	}
 	ss := &splitSession{
 		id:      id,
+		credID:  credID,
 		up:      newSyncBuf(),
 		pending: make(map[uint32][]byte),
 		touched: now,
@@ -195,10 +213,14 @@ func (s *Server) getOrCreateSplitLocked(id string, now time.Time) (*splitSession
 }
 
 func (s *Server) attachSplit(id string) (*splitSession, error) {
+	return s.attachSplitForCred(id, "")
+}
+
+func (s *Server) attachSplitForCred(id, credID string) (*splitSession, error) {
 	s.splitMu.Lock()
 	defer s.splitMu.Unlock()
 	now := time.Now()
-	ss, err := s.getOrCreateSplitLocked(id, now)
+	ss, err := s.getOrCreateSplitForCredLocked(id, credID, now)
 	if err != nil {
 		return nil, err
 	}
@@ -231,10 +253,14 @@ func (s *Server) removeSplit(id string, ss *splitSession) {
 }
 
 func (s *Server) pushSplitChunk(id string, seq uint32, data []byte, isFin bool) error {
+	return s.pushSplitChunkForCred(id, "", seq, data, isFin)
+}
+
+func (s *Server) pushSplitChunkForCred(id, credID string, seq uint32, data []byte, isFin bool) error {
 	s.splitMu.Lock()
 	defer s.splitMu.Unlock()
 	previous := s.splitSessions[id]
-	ss, err := s.getOrCreateSplitLocked(id, time.Now())
+	ss, err := s.getOrCreateSplitForCredLocked(id, credID, time.Now())
 	if err != nil {
 		return err
 	}
@@ -373,7 +399,7 @@ func (s *Server) handleSplit(w http.ResponseWriter, r *http.Request, sid string)
 			return
 		}
 		isFin := r.URL.Query().Get("fin") == "1"
-		if err := s.pushSplitChunk(sid, uint32(seq64), data, isFin); err != nil {
+		if err := s.pushSplitChunkForCred(sid, credIDFromContext(r.Context()), uint32(seq64), data, isFin); err != nil {
 			status := http.StatusConflict
 			if errors.Is(err, errSplitPendingLimit) || errors.Is(err, errSplitSessionLimit) || errors.Is(err, errSplitSyncBufFull) {
 				status = http.StatusTooManyRequests
@@ -390,7 +416,7 @@ func (s *Server) handleSplit(w http.ResponseWriter, r *http.Request, sid string)
 	}
 
 	if r.Method == http.MethodGet {
-		ss, err := s.attachSplit(sid)
+		ss, err := s.attachSplitForCred(sid, credIDFromContext(r.Context()))
 		if err != nil {
 			status := http.StatusTooManyRequests
 			http.Error(w, err.Error(), status)
