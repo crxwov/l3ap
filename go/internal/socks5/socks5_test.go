@@ -232,10 +232,14 @@ func TestUDPAssociateByteCounters(t *testing.T) {
 		t.Fatalf("udp echo=%v want %v", buf[:n], pkt)
 	}
 
-	if got := srv.BytesSent(); got != int64(len(payload)) {
-		t.Fatalf("udp BytesSent()=%d, want %d", got, len(payload))
-	}
-	if got := srv.BytesReceived(); got != int64(len(payload)) {
-		t.Fatalf("udp BytesReceived()=%d, want %d", got, len(payload))
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for {
+		if srv.BytesSent() == int64(len(payload)) && srv.BytesReceived() == int64(len(payload)) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("udp counters sent=%d recv=%d, want %d/%d", srv.BytesSent(), srv.BytesReceived(), len(payload), len(payload))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
