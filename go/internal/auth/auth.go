@@ -188,9 +188,16 @@ type Credential struct {
 	PSK       []byte
 }
 
+type CredentialSnapshot struct {
+	ID        string
+	AccountID string
+	PSKHash   [32]byte
+}
+
 type credEntry struct {
 	id        string
 	accountID string
+	pskHash   [32]byte
 	keys      *KeyRing
 }
 
@@ -245,7 +252,7 @@ func NewMultiKeyGate(creds []Credential, tunnelPath string, allowAnyLane bool) (
 			accountID = c.ID
 		}
 		seen[c.ID] = struct{}{}
-		entries = append(entries, credEntry{id: c.ID, accountID: accountID, keys: kr})
+		entries = append(entries, credEntry{id: c.ID, accountID: accountID, pskHash: sha256.Sum256(c.PSK), keys: kr})
 	}
 	if tunnelPath == "" || tunnelPath[0] != '/' {
 		tunnelPath = "/api/v1/sync"
@@ -281,7 +288,7 @@ func (g *Gate) AddCredential(c Credential) error {
 	}
 	next := make([]credEntry, len(g.creds)+1)
 	copy(next, g.creds)
-	next[len(g.creds)] = credEntry{id: c.ID, accountID: accountID, keys: kr}
+	next[len(g.creds)] = credEntry{id: c.ID, accountID: accountID, pskHash: sha256.Sum256(c.PSK), keys: kr}
 	g.creds = next
 	return nil
 }
@@ -309,6 +316,16 @@ func (g *Gate) RevokeCredential(id string) bool {
 		}
 	}
 	return true
+}
+
+func (g *Gate) CredentialSnapshots() []CredentialSnapshot {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]CredentialSnapshot, len(g.creds))
+	for i, c := range g.creds {
+		out[i] = CredentialSnapshot{ID: c.id, AccountID: c.accountID, PSKHash: c.pskHash}
+	}
+	return out
 }
 
 func (g *Gate) CredentialIDs() []string {

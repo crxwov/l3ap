@@ -88,7 +88,7 @@ func runServer(args []string) {
 				log.Printf("SIGHUP config reload failed: %v", err)
 				continue
 			}
-			added, revoked, err := srv.ReloadCredentials(nextCfg.Credentials)
+			added, revoked, err := srv.ReloadConfig(nextCfg)
 			if err != nil {
 				log.Printf("SIGHUP credential reload failed: %v", err)
 				continue

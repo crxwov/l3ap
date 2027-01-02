@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
@@ -680,10 +681,27 @@ func (s *Server) AllSubjectStats() map[string]SubjectUsage {
 	return out
 }
 
+// ReloadConfig reloads credentials from cfg, synthesizing the default entry
+// when the config uses a single psk_hex instead of a credentials list.
+func (s *Server) ReloadConfig(cfg Config) (added, revoked int, err error) {
+	if len(cfg.Credentials) > 0 {
+		return s.ReloadCredentials(cfg.Credentials)
+	}
+	if cfg.PSKHex != "" {
+		return s.ReloadCredentials([]CredentialConfig{{ID: "default", AccountID: "default", PSKHex: cfg.PSKHex}})
+	}
+	return 0, 0, errors.New("at least one credential or psk_hex is required")
+}
+
 // ReloadCredentials reconciles the active credential set against creds without
-// interrupting connections belonging to credentials that remain present.
+// interrupting connections belonging to unchanged credentials.
+// Rotating a credential's PSK or account_id revokes active sessions for the old key.
 func (s *Server) ReloadCredentials(creds []CredentialConfig) (added, revoked int, err error) {
+	if len(creds) == 0 {
+		return 0, 0, errors.New("at least one credential is required")
+	}
 	desired := make(map[string]auth.Credential, len(creds))
+	desiredHashes := make(map[string][32]byte, len(creds))
 	for _, c := range creds {
 		psk, err := hex.DecodeString(c.PSKHex)
 		if err != nil || len(psk) != auth.PSKLen {
@@ -692,14 +710,30 @@ func (s *Server) ReloadCredentials(creds []CredentialConfig) (added, revoked int
 		if c.ID == "" {
 			return 0, 0, fmt.Errorf("credential id must not be empty")
 		}
-		desired[c.ID] = auth.Credential{ID: c.ID, AccountID: c.AccountID, PSK: psk}
+		accountID := c.AccountID
+		if accountID == "" {
+			accountID = c.ID
+		}
+		desired[c.ID] = auth.Credential{ID: c.ID, AccountID: accountID, PSK: psk}
+		desiredHashes[c.ID] = sha256.Sum256(psk)
 	}
-	current := make(map[string]struct{})
-	for _, id := range s.gate.CredentialIDs() {
-		current[id] = struct{}{}
+	current := make(map[string]auth.CredentialSnapshot)
+	for _, snap := range s.gate.CredentialSnapshots() {
+		current[snap.ID] = snap
 	}
 	for id, cred := range desired {
-		if _, exists := current[id]; !exists {
+		snap, exists := current[id]
+		if !exists {
+			if err := s.gate.AddCredential(cred); err != nil {
+				return added, revoked, err
+			}
+			added++
+			continue
+		}
+		if snap.AccountID != cred.AccountID || snap.PSKHash != desiredHashes[id] {
+			if s.RevokeCredential(id) {
+				revoked++
+			}
 			if err := s.gate.AddCredential(cred); err != nil {
 				return added, revoked, err
 			}

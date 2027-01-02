@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"l3ap/internal/auth"
 )
 
 func reviewTestCert(t *testing.T) tls.Certificate {
@@ -101,5 +103,99 @@ func TestReloadCredentialsAndAllSubjectStats(t *testing.T) {
 	}
 	if added != 1 || revoked != 1 {
 		t.Fatalf("expected added=1 revoked=1, got added=%d revoked=%d", added, revoked)
+	}
+}
+
+func makeCookieForPSK(t *testing.T, pskHex string, epoch uint32) string {
+	t.Helper()
+	psk, err := hex.DecodeString(pskHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kr, err := auth.NewKeyRing(psk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, err := auth.NewSessionID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie, err := kr.IssueCookieHeader(sid, 0, epoch, uint32(time.Now().Unix()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cookie
+}
+
+func TestReloadConfigSinglePSKAndEmptyRefused(t *testing.T) {
+	psk1 := strings.Repeat("11", 32)
+	psk2 := strings.Repeat("22", 32)
+	srv, err := New(Config{
+		ListenHost: "127.0.0.1",
+		ListenPort: 0,
+		TunnelPath: "/api/v1/sync",
+		PSKHex:     psk1,
+	}, reviewTestCert(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := uint32(time.Now().Unix())
+	// Empty reload must fail and keep existing credential active.
+	if _, _, err := srv.ReloadCredentials(nil); err == nil {
+		t.Fatal("expected error for empty ReloadCredentials")
+	}
+	if _, _, _, ok := srv.gate.InspectWithSubject("POST", "/api/v1/sync", makeCookieForPSK(t, psk1, 1), now); !ok {
+		t.Fatal("default key was revoked after failed empty reload")
+	}
+	// Same single PSK reload is a no-op.
+	added, revoked, err := srv.ReloadConfig(Config{PSKHex: psk1})
+	if err != nil || added != 0 || revoked != 0 {
+		t.Fatalf("expected no-op reload, got added=%d revoked=%d err=%v", added, revoked, err)
+	}
+	// New single PSK rotates the default key.
+	added, revoked, err = srv.ReloadConfig(Config{PSKHex: psk2})
+	if err != nil || added != 1 || revoked != 1 {
+		t.Fatalf("expected rotation added=1 revoked=1, got added=%d revoked=%d err=%v", added, revoked, err)
+	}
+	if _, _, _, ok := srv.gate.InspectWithSubject("POST", "/api/v1/sync", makeCookieForPSK(t, psk1, 2), now); ok {
+		t.Fatal("old single PSK must be rejected after ReloadConfig rotation")
+	}
+	if _, _, _, ok := srv.gate.InspectWithSubject("POST", "/api/v1/sync", makeCookieForPSK(t, psk2, 3), now); !ok {
+		t.Fatal("new single PSK must be accepted after ReloadConfig rotation")
+	}
+}
+
+func TestReloadCredentialsRotatesPSKAndAccountID(t *testing.T) {
+	pskA := strings.Repeat("aa", 32)
+	pskBOld := strings.Repeat("bb", 32)
+	pskBNew := strings.Repeat("dd", 32)
+	srv, err := New(Config{
+		ListenHost: "127.0.0.1",
+		ListenPort: 0,
+		TunnelPath: "/api/v1/sync",
+		Credentials: []CredentialConfig{
+			{ID: "a", AccountID: "acct-a", PSKHex: pskA},
+			{ID: "b", AccountID: "acct-b", PSKHex: pskBOld},
+		},
+	}, reviewTestCert(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, revoked, err := srv.ReloadCredentials([]CredentialConfig{
+		{ID: "a", AccountID: "acct-a", PSKHex: pskA},
+		{ID: "b", AccountID: "acct-b-v2", PSKHex: pskBNew},
+	})
+	if err != nil || added != 1 || revoked != 1 {
+		t.Fatalf("expected added=1 revoked=1 for rotated cred b, got added=%d revoked=%d err=%v", added, revoked, err)
+	}
+	now := uint32(time.Now().Unix())
+	if _, _, _, ok := srv.gate.InspectWithSubject("POST", "/api/v1/sync", makeCookieForPSK(t, pskBOld, 1), now); ok {
+		t.Fatal("old PSK for cred b must be rejected after rotation")
+	}
+	if _, id, acct, ok := srv.gate.InspectWithSubject("POST", "/api/v1/sync", makeCookieForPSK(t, pskBNew, 2), now); !ok || id != "b" || acct != "acct-b-v2" {
+		t.Fatalf("new PSK for cred b must succeed with updated account_id, got ok=%v id=%q acct=%q", ok, id, acct)
+	}
+	if _, id, _, ok := srv.gate.InspectWithSubject("POST", "/api/v1/sync", makeCookieForPSK(t, pskA, 3), now); !ok || id != "a" {
+		t.Fatalf("untouched cred a must remain active, got ok=%v id=%q", ok, id)
 	}
 }
